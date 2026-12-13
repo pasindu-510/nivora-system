@@ -50,6 +50,7 @@ from .models import (
     Supplier,
     SupplierPayment,
     User,
+    ActivityLog,
 )
 from .services import (
     installment_amount,
@@ -4313,3 +4314,149 @@ class CashierDiscountCapOwnershipTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(Decimal(res.data['cashier_discount_cap']), Decimal('20'))
         self.assertEqual(self._cap(), Decimal('20'))
+
+
+class StockInEditTests(_StockEntryBase):
+    """History of stock-ins and corrections by the business admin."""
+
+    def setUp(self):
+        super().setUp()
+        self.item.selling_price = Decimal('200')
+        self.item.save(update_fields=['selling_price'])
+        # The example agreed with the owner: 10 @ 100 (6 sold), then 10 @ 120.
+        self._stock(10, '100', 'PURCHASE', paid_amount='1000',
+                    cash_account=self.account.id)
+        self._stock(10, '120')
+        self.first, self.second = StockLot.objects.filter(
+            item=self.item).order_by('id')
+        self.sale_id = self._sell(6).data['id']
+
+    def _patch(self, lot, **body):
+        return self.client.patch(
+            f'/api/stock-ins/{lot.id}/', body, format='json')
+
+    def _lot(self, lot):
+        lot.refresh_from_db()
+        return (lot.quantity_total, lot.quantity_remaining)
+
+    def _stock_count(self):
+        self.item.refresh_from_db()
+        return self.item.stock_quantity
+
+    def _sale_cost(self):
+        return SaleItem.objects.get(sale_id=self.sale_id).fifo_cost
+
+    def _payable(self):
+        return Decimal(str(self.client.get(
+            '/api/reports/balance-sheet/'
+        ).data['liabilities']['supplier_payables']))
+
+    def test_history_lists_both_entries(self):
+        rows = self.client.get('/api/stock-ins/').data['results']
+        self.assertEqual(
+            [(r['source'], r['quantity'], r['used'], r['supplier_name'])
+             for r in rows],
+            [('OPENING', 10, 0, ''), ('PURCHASE', 10, 6, 'Sup')])
+        only = self.client.get(f'/api/stock-ins/?supplier={self.supplier.id}')
+        self.assertEqual(only.data['count'], 1)
+
+    def test_reducing_within_unsold_units_leaves_sales_alone(self):
+        self.assertEqual(self._patch(self.first, quantity=8).status_code, 200)
+        self.assertEqual(self._lot(self.first), (8, 2))
+        self.assertEqual(self._lot(self.second), (10, 10))
+        self.assertEqual(self._stock_count(), 12)
+        self.assertEqual(self._sale_cost(), Decimal('100'))
+        self.assertEqual(self._payable(), Decimal('-200'))  # paid 1000, owe 800
+
+    def test_reducing_below_sold_units_moves_them_to_the_next_batch(self):
+        self.assertEqual(self._patch(self.first, quantity=5).status_code, 200)
+        self.assertEqual(self._lot(self.first), (5, 0))
+        self.assertEqual(self._lot(self.second), (10, 9))
+        self.assertEqual(self._stock_count(), 9)
+        # 5 @ 100 + 1 @ 120 over 6 units.
+        self.assertEqual(self._sale_cost(), Decimal('103.33'))
+        log = ActivityLog.objects.get(record_type='STOCK_IN')
+        self.assertIn('quantity: 10 → 5', log.details)
+
+        # Cancelling afterwards returns each unit to the lot it now belongs to.
+        self.client.post(f'/api/sales/{self.sale_id}/cancel/')
+        self.assertEqual(self._lot(self.first), (5, 5))
+        self.assertEqual(self._lot(self.second), (10, 10))
+        self.assertEqual(self._stock_count(), 15)
+
+    def test_delete_moves_everything_and_keeps_the_row(self):
+        res = self.client.delete(f'/api/stock-ins/{self.first.id}/')
+        self.assertEqual(res.status_code, 204)
+        self.assertEqual(self._lot(self.first), (0, 0))
+        self.assertEqual(self._lot(self.second), (10, 4))
+        self.assertEqual(self._stock_count(), 4)
+        self.assertEqual(self._sale_cost(), Decimal('120'))
+        self.assertEqual(self._payable(), Decimal('-1000'))
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.cost_price, Decimal('120'))
+        self.assertEqual(self.client.get('/api/stock-ins/').data['count'], 2)
+        self.assertEqual(self._patch(self.first, quantity=3).status_code, 400)
+
+    def test_written_off_units_come_off_the_next_batch_too(self):
+        self.client.post(f'/api/items/{self.item.id}/adjust/',
+                         {'quantity': -4, 'branch': self.branch.id},
+                         format='json')
+        self.assertEqual(self._patch(self.first, quantity=6).status_code, 200)
+        self.assertEqual(self._lot(self.first), (6, 0))
+        self.assertEqual(self._lot(self.second), (10, 6))
+        self.assertEqual(self._stock_count(), 6)
+
+    def test_refused_when_other_batches_are_too_small(self):
+        self._sell(12)  # uses up the first batch and 8 of the second
+        res = self._patch(self.first, quantity=7)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('cannot go below 8', res.data['detail'])
+        self.assertEqual(self._lot(self.first), (10, 0))
+        self.assertEqual(self._lot(self.second), (10, 2))
+        self.assertEqual(self._stock_count(), 2)
+
+    def test_units_never_move_to_another_branch(self):
+        other = _make_branch(self.biz, 'Second')
+        StockLot.objects.filter(pk=self.second.pk).update(branch=other)
+        self.assertEqual(self._patch(self.first, quantity=5).status_code, 400)
+        self.assertEqual(self._lot(self.second), (10, 10))
+
+    def test_new_unit_cost_changes_past_profit_and_payable(self):
+        self.assertEqual(
+            self._patch(self.first, unit_cost='110').status_code, 200)
+        self.assertEqual(self._sale_cost(), Decimal('110'))
+        self.assertEqual(self._payable(), Decimal('100'))  # 1100 - 1000 paid
+        profit = self.client.get('/api/reports/profit/').data
+        self.assertEqual(Decimal(str(profit['cogs'])), Decimal('660'))
+
+    def test_supplier_change_moves_the_purchase_and_payment(self):
+        other = Supplier.objects.create(business=self.biz, name='Other')
+        res = self._patch(self.first, supplier=other.id)
+        self.assertEqual(res.data['supplier_name'], 'Other')
+        self.assertEqual(
+            SupplierPayment.objects.get(business=self.biz).supplier, other)
+        self.assertEqual(
+            self._patch(self.second, supplier=other.id).status_code, 400)
+
+    def test_date_change_follows_the_backdating_limit(self):
+        earlier = self._ago(3)
+        self.assertEqual(
+            self._patch(self.first, received_date=earlier).status_code, 400)
+        self._limit(10)
+        self.assertEqual(
+            self._patch(self.first, received_date=earlier).status_code, 200)
+        self.first.refresh_from_db()
+        self.assertEqual(
+            str(timezone.localtime(self.first.received_at).date()), earlier)
+        self.assertEqual(
+            str(Purchase.objects.get(business=self.biz).purchase_date), earlier)
+
+    def test_only_the_business_admin_can_edit(self):
+        for role in ('manager', 'cashier'):
+            self.client.force_authenticate(
+                _make_user(f'edit-{role}', role, self.biz))
+            self.assertEqual(
+                self._patch(self.first, quantity=1).status_code, 403)
+            self.assertEqual(self.client.delete(
+                f'/api/stock-ins/{self.first.id}/').status_code, 403)
+        self.assertEqual(self._lot(self.first), (10, 4))

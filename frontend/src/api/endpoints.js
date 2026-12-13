@@ -110,6 +110,11 @@ export const stockMovementsApi = {
 export const stockInsApi = {
   /** POST /api/stock-ins/ — one-step stock entry (manager+) */
   create: (data) => api.post('/stock-ins/', data),
+  /** GET /api/stock-ins/ — past stock-ins (manager+) */
+  list: (params) => api.get('/stock-ins/', { params }),
+  /** PATCH/DELETE /api/stock-ins/<id>/ — correct or remove one (business admin) */
+  update: (id, data) => api.patch(`/stock-ins/${id}/`, data),
+  remove: (id) => api.delete(`/stock-ins/${id}/`),
 };
 
 export const stockLotsApi = {

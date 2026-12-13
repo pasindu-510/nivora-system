@@ -43,6 +43,7 @@ export const qk = {
   stock: {
     movements: (params) => ['stock', 'movements', params ?? {}],
     lots: (params) => ['stock', 'lots', params ?? {}],
+    history: (params) => ['stock', 'history', params ?? {}],
     root: ['stock'],
   },
   suppliers: {

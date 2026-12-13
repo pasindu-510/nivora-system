@@ -151,6 +151,8 @@ class TenantIsolationTests(APITestCase):
             f"/api/expenses/?category={a['expense-categories']}",
             f"/api/activity-logs/?record_id={a['brands']}",
             '/api/customers/?blacklisted=false',
+            '/api/stock-ins/', f"/api/stock-ins/?supplier={a['suppliers']}",
+            f"/api/stock-ins/?item={a['items']}",
         ]
         for role, user in self.b_users.items():
             self.client.force_authenticate(user)
@@ -178,6 +180,10 @@ class TenantIsolationTests(APITestCase):
             for url in reads:
                 res = self.client.get(url)
                 self.assertIn(res.status_code, (403, 404), (role, url))
+            url = f"/api/stock-ins/{a['stock-lots']}/"
+            for method in ('patch', 'delete'):
+                res = getattr(self.client, method)(url, {'quantity': 1}, format='json')
+                self.assertIn(res.status_code, (403, 404), (role, method, url))
             actions = [
                 (f"/api/sales/{a['sales']}/cancel/", {}),
                 (f"/api/sales/{a['sales']}/pay_installment/",

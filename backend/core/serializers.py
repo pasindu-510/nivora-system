@@ -945,6 +945,72 @@ class StockInSerializer(serializers.Serializer):
             raise serializers.ValidationError({'detail': str(exc)})
 
 
+class StockInHistorySerializer(serializers.ModelSerializer):
+    """One past stock-in line (a lot). Needs ``lines`` in the context: a
+    ``{lot id: receipt line}`` map for the purchase lots being shown."""
+
+    item_code = serializers.CharField(source='item.code', read_only=True)
+    item_name = serializers.CharField(source='item.name', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    quantity = serializers.IntegerField(source='quantity_total', read_only=True)
+    used = serializers.SerializerMethodField()
+    total_cost = serializers.SerializerMethodField()
+    supplier = serializers.SerializerMethodField()
+    supplier_name = serializers.SerializerMethodField()
+    order_no = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockLot
+        fields = [
+            'id', 'received_at', 'item', 'item_code', 'item_name', 'branch',
+            'branch_name', 'source', 'supplier', 'supplier_name', 'reference',
+            'order_no', 'quantity', 'used', 'unit_cost', 'total_cost',
+        ]
+
+    def _purchase(self, lot):
+        line = self.context['lines'].get(lot.pk)
+        return line.purchase_item.purchase if line else None
+
+    def get_used(self, lot):
+        return lot.quantity_total - lot.quantity_remaining
+
+    def get_total_cost(self, lot):
+        return f'{lot.quantity_total * lot.unit_cost:.2f}'
+
+    def get_supplier(self, lot):
+        purchase = self._purchase(lot)
+        return purchase.supplier_id if purchase else None
+
+    def get_supplier_name(self, lot):
+        purchase = self._purchase(lot)
+        return purchase.supplier.name if purchase else ''
+
+    def get_order_no(self, lot):
+        purchase = self._purchase(lot)
+        return purchase.order_no if purchase else ''
+
+
+class StockInEditSerializer(serializers.Serializer):
+    """``PATCH /api/stock-ins/{id}/``; every field is optional."""
+
+    quantity = serializers.IntegerField(
+        required=False, min_value=1, max_value=1_000_000
+    )
+    unit_cost = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, min_value=Decimal('0')
+    )
+    received_date = serializers.DateField(required=False)
+    supplier = serializers.PrimaryKeyRelatedField(
+        queryset=Supplier.objects.none(), required=False
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        business = _request_business(self)
+        if business is not None:
+            self.fields['supplier'].queryset = Supplier.objects.for_business(business)
+
+
 # ── Expenses / bookkeeping (spec 6) ─────────────────────────────────────────
 
 class ExpenseSerializer(TenantModelSerializer):

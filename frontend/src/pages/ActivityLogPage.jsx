@@ -17,6 +17,7 @@ const ACTIONS = {
 };
 
 const RECORD_TYPES = {
+  STOCK_IN: 'Stock in',
   SALE: 'Sale',
   PRODUCT: 'Product',
   CATEGORY: 'Category',

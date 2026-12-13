@@ -7,6 +7,7 @@ model boundaries:
   stock decrement, installment generation, payment recording.
 * :func:`record_purchase_receipt` — stock-in, FIFO lot creation.
 * :func:`record_stock_in` — one-step stock entry (purchase or opening stock).
+* :func:`edit_stock_in` — correct or remove a past stock-in.
 * :func:`check_entry_date` — the per-business back-date limit.
 * :func:`record_installment_payment` — installment/payment bookkeeping.
 * :func:`next_sequence_number` — ``INV-`` / ``PO-`` / ``RCP-`` numbering.
@@ -22,7 +23,9 @@ from django.db.models import F, Sum
 from django.db.models.functions import Length
 from django.utils import timezone
 
+from .activity import log_activity
 from .models import (
+    ActivityLog,
     CashAccount,
     Expense,
     Installment,
@@ -796,3 +799,236 @@ def account_balances(business):
             - supplier_out.get(acct.id, Decimal(0))
         ).quantize(Decimal('0.01'))
     return balance_map
+
+# ── Correcting past stock-ins ───────────────────────────────────────────────
+
+#: Lot sources that are stock entries a person typed in, so can be corrected.
+STOCK_IN_SOURCES = (StockLot.PURCHASE, StockLot.OPENING)
+
+
+def _receipt_line(lot):
+    """The delivery line that created a purchase lot, or ``None``.
+
+    Lots and receipt lines are created in the same order, which pairs them up
+    when one product appears twice on a receipt.
+    """
+    if lot.source != StockLot.PURCHASE:
+        return None
+    lines = list(PurchaseReceiptItem.objects.filter(
+        business=lot.business, receipt__receipt_no=lot.reference,
+        purchase_item__item_id=lot.item_id,
+    ).select_related('purchase_item__purchase__supplier').order_by('id'))
+    lot_ids = list(StockLot.objects.filter(
+        business=lot.business, source=StockLot.PURCHASE,
+        reference=lot.reference, item_id=lot.item_id,
+    ).order_by('id').values_list('id', flat=True))
+    if len(lines) != len(lot_ids):
+        return None
+    return lines[lot_ids.index(lot.id)]
+
+
+def _lots_of_order_line(purchase_item):
+    """Every lot created by the deliveries of one order line."""
+    lots = StockLot.objects.select_for_update().filter(
+        business=purchase_item.business, source=StockLot.PURCHASE,
+        item_id=purchase_item.item_id,
+        reference__in=purchase_item.receipt_items.values('receipt__receipt_no'),
+    )
+    return [
+        lot for lot in lots
+        if (line := _receipt_line(lot)) and line.purchase_item_id == purchase_item.id
+    ]
+
+
+def _recost_sale_items(sale_item_ids):
+    """Set ``SaleItem.fifo_cost`` back to the average of its allocations."""
+    for sale_item in SaleItem.objects.filter(pk__in=sale_item_ids):
+        total = sum(
+            (a.quantity * a.unit_cost for a in sale_item.allocations.all()),
+            Decimal(0),
+        )
+        sale_item.fifo_cost = (total / sale_item.quantity).quantize(Decimal('0.01'))
+        sale_item.save(update_fields=['fifo_cost'])
+
+
+def _move_used_units(lot, shortfall, donors):
+    """Re-point ``shortfall`` used units of ``lot`` at the ``donors`` lots.
+
+    Sales move first, newest first. Anything left was written off by a stock
+    adjustment, which keeps no allocation, so it only comes off the donors.
+    Returns the ids of the sale lines whose cost changed.
+    """
+    donors = iter(donors)
+    donor, free = None, 0
+    changed = set()
+
+    def take(wanted):
+        nonlocal donor, free
+        while wanted:
+            if not free:
+                donor = next(donors)
+                free = donor.quantity_remaining
+            step = min(free, wanted)
+            free -= step
+            wanted -= step
+            StockLot.objects.filter(pk=donor.pk).update(
+                quantity_remaining=F('quantity_remaining') - step
+            )
+            yield donor, step
+
+    allocations = (
+        LotAllocation.objects.filter(stock_lot=lot)
+        .exclude(sale_item__sale__status=Sale.CANCELLED)
+        .order_by('-sale_item__sale__created_at', '-id')
+    )
+    for allocation in list(allocations):
+        if not shortfall:
+            break
+        moving = min(allocation.quantity, shortfall)
+        for target, step in take(moving):
+            LotAllocation.objects.create(
+                business=lot.business, stock_lot=target,
+                sale_item_id=allocation.sale_item_id,
+                quantity=step, unit_cost=target.unit_cost,
+            )
+        if moving == allocation.quantity:
+            allocation.delete()
+        else:
+            allocation.quantity -= moving
+            allocation.save(update_fields=['quantity'])
+        changed.add(allocation.sale_item_id)
+        shortfall -= moving
+
+    for _donor, _step in take(shortfall):
+        pass
+    return changed
+
+
+@transaction.atomic
+def edit_stock_in(*, business, lot, user, quantity=None, unit_cost=None,
+                  received_date=None, supplier=None):
+    """Correct one past stock-in (a ``StockLot``). ``quantity=0`` removes it.
+
+    Arguments left as ``None`` are unchanged. Reducing the quantity below the
+    units already used moves them to the oldest other batches of the same
+    product in the same branch; a new unit cost applies to sold units too.
+    Both change the profit of past sales.
+    """
+    lot = StockLot.objects.select_for_update().select_related(
+        'item', 'branch'
+    ).get(pk=lot.pk, business=business, source__in=STOCK_IN_SOURCES)
+    if lot.quantity_total == 0:
+        raise ValueError('This stock-in was already removed.')
+
+    line = _receipt_line(lot)
+    purchase = line.purchase_item.purchase if line else None
+    removing = quantity == 0
+    changes = []
+    recost = set()
+    delta = 0
+
+    if quantity is not None and quantity != lot.quantity_total:
+        delta = quantity - lot.quantity_total
+        remaining = lot.quantity_remaining + delta
+        if remaining < 0:
+            donors = list(StockLot.objects.select_for_update().filter(
+                business=business, item=lot.item, branch=lot.branch,
+                quantity_remaining__gt=0,
+            ).exclude(pk=lot.pk).order_by('received_at', 'id'))
+            available = sum(d.quantity_remaining for d in donors)
+            if available < -remaining:
+                used = lot.quantity_total - lot.quantity_remaining
+                raise ValueError(
+                    f'{used} units from this stock-in are already used, and the '
+                    f'other batches of {lot.item.code} at {lot.branch.name} have '
+                    f'only {available} unsold. The quantity cannot go below '
+                    f'{used - available}.'
+                )
+            recost |= _move_used_units(lot, -remaining, donors)
+            remaining = 0
+        changes.append(f'quantity: {lot.quantity_total} → {quantity}')
+        lot.quantity_total = quantity
+        lot.quantity_remaining = remaining
+        lot.save(update_fields=['quantity_total', 'quantity_remaining'])
+        Item.objects.filter(pk=lot.item_id).update(
+            stock_quantity=F('stock_quantity') + delta
+        )
+        StockMovement.objects.create(
+            business=business, branch=lot.branch, item=lot.item,
+            type=StockMovement.ADJUST, quantity=delta,
+            reference=lot.reference, created_by=user,
+            note='Stock-in removed' if removing else 'Stock-in corrected',
+        )
+        if line:
+            PurchaseReceiptItem.objects.filter(pk=line.pk).update(
+                quantity=F('quantity') + delta
+            )
+
+    cost_changed = unit_cost is not None and unit_cost != lot.unit_cost
+    if cost_changed:
+        changes.append(f'unit cost: {lot.unit_cost} → {unit_cost}')
+        lots = _lots_of_order_line(line.purchase_item) if line else [lot]
+        ids = [each.pk for each in lots]
+        StockLot.objects.filter(pk__in=ids).update(unit_cost=unit_cost)
+        allocations = LotAllocation.objects.filter(stock_lot_id__in=ids)
+        recost |= set(allocations.values_list('sale_item_id', flat=True))
+        allocations.update(unit_cost=unit_cost)
+
+    if line and (delta or cost_changed):
+        order_line = PurchaseItem.objects.get(pk=line.purchase_item_id)
+        order_line.quantity += delta
+        order_line.received_quantity += delta
+        if cost_changed:
+            order_line.unit_cost = unit_cost
+        order_line.total = order_line.quantity * order_line.unit_cost
+        order_line.save()
+
+    old_date = timezone.localtime(lot.received_at).date()
+    date_changed = received_date is not None and received_date != old_date
+    if date_changed:
+        when = _received_at(check_entry_date(business, received_date))
+        # One delivery has one date, so its other products move with it.
+        same = StockLot.objects.filter(pk=lot.pk)
+        if purchase:
+            same = StockLot.objects.filter(
+                business=business, source=StockLot.PURCHASE,
+                reference=lot.reference,
+            )
+            if purchase.receipts.count() == 1:
+                purchase.purchase_date = received_date
+                purchase.save(update_fields=['purchase_date'])
+        same.update(received_at=when)
+        changes.append(f'date: {old_date} → {received_date}')
+
+    if supplier is not None and (not purchase or supplier != purchase.supplier):
+        if not purchase:
+            raise ValueError('Opening stock has no supplier.')
+        changes.append(f'supplier: {purchase.supplier.name} → {supplier.name}')
+        purchase.supplier = supplier
+        purchase.save(update_fields=['supplier'])
+        SupplierPayment.objects.filter(
+            business=business, purchase=purchase
+        ).update(supplier=supplier)
+
+    if removing or cost_changed or date_changed:
+        latest = StockLot.objects.filter(
+            business=business, item=lot.item, source__in=STOCK_IN_SOURCES,
+            quantity_total__gt=0,
+        ).order_by('-received_at', '-id').first()
+        if latest:
+            Item.objects.filter(pk=lot.item_id).update(cost_price=latest.unit_cost)
+
+    _recost_sale_items(recost)
+
+    if changes:
+        invoices = sorted(Sale.objects.filter(
+            items__pk__in=recost
+        ).values_list('invoice_no', flat=True).distinct())
+        if invoices:
+            changes.append(f'cost changed on {", ".join(invoices)}')
+        log_activity(
+            user, ActivityLog.DELETE if removing else ActivityLog.EDIT, 'STOCK_IN',
+            record_id=lot.pk, label=f'{lot.item.code} {lot.reference}',
+            details='; '.join(changes), business=business,
+        )
+    return StockLot.objects.select_related('item', 'branch').get(pk=lot.pk)

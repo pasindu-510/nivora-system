@@ -152,7 +152,8 @@ Legend: ✅ allowed, R read-only, — denied (403).
 | branches | R | R | ✅ | — (empty) |
 | categories, brands | R | ✅ | ✅ | — |
 | items list/detail | R (no `cost_price`) | ✅ | ✅ | — |
-| item create/update/delete, stock adjust, stock-ins | — | ✅ | ✅ | — |
+| item create/update/delete, stock adjust, stock-ins (create, history) | — | ✅ | ✅ | — |
+| stock-ins edit/delete | — | — | ✅ | — |
 | back-dating (stock in, sale, installment payment; §5.14) | — | ✅ | ✅ | sets the limit |
 | customers (+history) | ✅ | ✅ | ✅ | — |
 | sales list/detail/create | ✅ (no `fifo_cost`) | ✅ | ✅ | — |
@@ -789,6 +790,15 @@ filters `action`, `record_type`, `record_id`, search `q`.
 
 ### 6.5 Stock (manager+)
 
+* `GET /stock-ins/` (manager+) — paginated past stock-ins (lots with source PURCHASE or OPENING), newest first.
+  Filters `item,branch,supplier,source,from,to`. Row: `{id,received_at,item,item_code,item_name,branch,branch_name,
+  source,supplier,supplier_name,reference,order_no,quantity,used,unit_cost,total_cost}`; `quantity:0` = removed.
+* `PATCH /stock-ins/{id}/` `{quantity?,unit_cost?,received_date?,supplier?}` and `DELETE /stock-ins/{id}/`
+  (business_admin). Rules (`services.edit_stock_in`): a quantity below the units already used moves them to the
+  oldest other batches of the same item and branch (400 if too few), changing past `SaleItem.fifo_cost`; a new
+  unit cost applies to sold units too (all deliveries of that order line); delete = quantity 0, the row stays;
+  supplier applies to the whole purchase and its payments; the date follows the back-date limit and moves the
+  whole delivery. Payables follow; payments are unchanged. Logged as `STOCK_IN`.
 * `POST /stock-ins/` `{source: PURCHASE|OPENING, branch, supplier (PURCHASE only),
   lines:[{item, quantity>=1, unit_cost>=0, selling_price?}], paid_amount?, cash_account?
   (required if paid), received_date?, note?}` → 201
@@ -954,6 +964,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/customers` | STAFF | CRUD, ID photo upload; clicking a customer opens a summary (totals, overdue, next payment, purchases, guaranteed sales); blacklist (manager+), "blacklisted only" filter | customers.* |
 | `/items` | STAFF (write manager+) | product CRUD (no quantities or cost), per-branch stock, last cost, next FIFO cost and stock value (hidden for cashier) | items, categories, brands |
 | `/stock/in` | ADMIN_MANAGER | supplier purchase or opening stock in one step, optional price change, payment and received date | stock-ins, items, suppliers, branches, cash-accounts |
+| `/stock/history` | ADMIN_MANAGER (edit/delete: business_admin) | every purchase and opening stock line, with filters and correction | stock-ins |
 | `/categories`, `/brands` | ADMIN_MANAGER | CRUD | |
 | `/stock/purchases` | ADMIN_MANAGER | PO create, lines add/remove, place, cancel, receive | purchases.*, suppliers, items, branches |
 | `/stock/receive` | ADMIN_MANAGER | receive deliveries against ordered POs (partial quantities) | purchases.receive |

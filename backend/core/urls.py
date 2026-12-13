@@ -21,7 +21,10 @@ Full API map (spec section 6):
     POST  /api/purchases/{id}/place/          DRAFT -> ORDERED
     POST  /api/purchases/{id}/receive/        receive stock (creates lots)
     POST  /api/purchases/{id}/cancel/         cancel (if not received)
+    GET   /api/stock-ins/             past stock-ins (manager+)
     POST  /api/stock-ins/             one-step stock entry (manager+)
+    PATCH /api/stock-ins/{id}/        correct a stock-in (business_admin)
+    DELETE /api/stock-ins/{id}/       remove a stock-in (business_admin)
     GET   /api/stock-lots/            FIFO lot registry (manager+)
     GET   /api/stock-movements/       stock audit trail (manager+)
     POST  /api/items/{id}/adjust/     manual stock adjustment (manager+)
@@ -89,7 +92,7 @@ from .views.reports import (
     TaxReportView,
 )
 from .views.sales import PaymentViewSet, SaleViewSet
-from .views.stock import StockInView, StockLotViewSet, StockMovementViewSet
+from .views.stock import StockInDetailView, StockInView, StockLotViewSet, StockMovementViewSet
 from .views.suppliers import PurchaseViewSet, SupplierViewSet
 from .views.users import BusinessUserViewSet
 from .views.business_logo import BusinessLogoView
@@ -141,6 +144,7 @@ report_urlpatterns = [
 urlpatterns = [
     path('health/', HealthView.as_view(), name='health'),
     path('stock-ins/', StockInView.as_view(), name='stock-in'),
+    path('stock-ins/<int:pk>/', StockInDetailView.as_view(), name='stock-in-detail'),
     path('auth/', include(auth_urlpatterns)),
     path('reports/', include(report_urlpatterns)),
     path('dashboard/', DashboardView.as_view(), name='dashboard'),
