@@ -14,12 +14,12 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.db.models import Count, F, Q, Sum
-from django.db.models.functions import TruncDay, TruncMonth
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ..dates import day_end, day_start, filter_local_dates
 from ..models import (
     CapitalEntry,
     Expense,
@@ -41,11 +41,7 @@ from ..services import account_balances
 
 
 def _queryset_period(queryset, from_date, to_date):
-    if from_date:
-        queryset = queryset.filter(created_at__date__gte=from_date)
-    if to_date:
-        queryset = queryset.filter(created_at__date__lte=to_date)
-    return queryset
+    return filter_local_dates(queryset, 'created_at', from_date, to_date)
 
 
 class SalesReportView(APIView):
@@ -69,48 +65,43 @@ class SalesReportView(APIView):
         if branch:
             qs = qs.filter(branch_id=branch)
 
-        trunc_cls = TruncDay if group_by == 'day' else TruncMonth
-        rows = (
-            qs.annotate(period=trunc_cls('created_at'))
-            .values('period')
-            .annotate(
-                invoice_count=Count('id'),
-                subtotal=Sum('subtotal'),
-                discount=Sum('discount_amount'),
-                tax=Sum('tax_amount'),
-                total=Sum('total_cost'),
-            )
-            .order_by('period')
-        )
+        def period_of(created_at):
+            day = timezone.localtime(created_at).date()
+            return day if group_by == 'day' else day.replace(day=1)
 
-        # Gross profit per row: total cost of goods sold = Σ SaleItem.fifo_cost.
-        item_rows = (
-            SaleItem.objects.filter(sale__in=qs)
-            .annotate(period=trunc_cls('sale__created_at'))
-            .values('period')
+        # Total cost of goods sold per sale = Σ fifo_cost × quantity.
+        cogs_by_sale = {
+            row['sale_id']: row['cogs']
+            for row in SaleItem.objects.filter(sale__in=qs)
+            .values('sale_id')
             .annotate(cogs=Sum(F('fifo_cost') * F('quantity')))
-        )
-        cogs_by_period = {r['period']: r['cogs'] for r in item_rows}
+        }
 
-        result = []
-        for r in rows:
-            period = r['period']
-            cogs = cogs_by_period.get(period, Decimal(0)) or Decimal(0)
-            total = r['total'] or Decimal(0)
-            net_sales = (r['subtotal'] or Decimal(0)) - (r['discount'] or Decimal(0))
-            result.append(
-                OrderedDict(
-                    date=period.date() if hasattr(period, 'date') else period,
-                    invoice_count=r['invoice_count'],
-                    subtotal=r['subtotal'],
-                    discount=r['discount'],
-                    tax=r['tax'],
-                    total=total,
-                    # Profit = net sales (after discount, before tax) - COGS.
-                    profit=round(net_sales - cogs, 2),
-                )
+        rows = OrderedDict()
+        for sale in qs.order_by('created_at').values(
+            'id', 'created_at', 'subtotal', 'discount_amount', 'tax_amount',
+            'total_cost',
+        ):
+            period = period_of(sale['created_at'])
+            row = rows.setdefault(period, OrderedDict(
+                date=period, invoice_count=0, subtotal=Decimal(0),
+                discount=Decimal(0), tax=Decimal(0), total=Decimal(0),
+                profit=Decimal(0),
+            ))
+            row['invoice_count'] += 1
+            row['subtotal'] += sale['subtotal']
+            row['discount'] += sale['discount_amount']
+            row['tax'] += sale['tax_amount']
+            row['total'] += sale['total_cost']
+            # Profit = net sales (after discount, before tax) - COGS.
+            row['profit'] += (
+                sale['subtotal'] - sale['discount_amount']
+                - (cogs_by_sale.get(sale['id']) or Decimal(0))
             )
-        return Response(result)
+
+        for row in rows.values():
+            row['profit'] = round(row['profit'], 2)
+        return Response(list(rows.values()))
 
 
 class CashReportView(APIView):
@@ -236,7 +227,10 @@ def _supplier_payables(business, as_of=None):
 
     received_value = Decimal(0)
     for purchase in purchases:
-        bought_on = purchase.purchase_date or purchase.created_at.date()
+        bought_on = (
+            purchase.purchase_date
+            or timezone.localtime(purchase.created_at).date()
+        )
         if as_of is not None and bought_on > as_of:
             continue
         received_value += received_value_of(purchase)
@@ -276,7 +270,7 @@ class BalanceSheetReportView(APIView):
         cash = sum(account_balances(business).values(), Decimal(0))
         inventory = (
             StockLot.objects.filter(
-                business=business, received_at__date__lte=as_of
+                business=business, received_at__lt=day_end(as_of)
             ).aggregate(total=Sum(F('quantity_remaining') * F('unit_cost')))['total']
             or Decimal(0)
         )
@@ -308,7 +302,7 @@ class BalanceSheetReportView(APIView):
         sales_qs = Sale.objects.filter(
             business=business,
             status__in=[Sale.OPEN, Sale.CLOSED],
-            created_at__date__lte=as_of,
+            created_at__lt=day_end(as_of),
         )
         totals = _sales_totals(sales_qs)
         revenue = totals['revenue'] + totals['interest']
@@ -488,12 +482,14 @@ class TaxReportView(APIView):
             if from_date:
                 purchase_qs = purchase_qs.filter(
                     Q(purchase_date__gte=from_date)
-                    | Q(purchase_date__isnull=True, created_at__date__gte=from_date)
+                    | Q(purchase_date__isnull=True,
+                        created_at__gte=day_start(from_date, 'from'))
                 )
             if to_date:
                 purchase_qs = purchase_qs.filter(
                     Q(purchase_date__lte=to_date)
-                    | Q(purchase_date__isnull=True, created_at__date__lte=to_date)
+                    | Q(purchase_date__isnull=True,
+                        created_at__lt=day_end(to_date, 'to'))
                 )
             received_lines = received_lines.filter(purchase__in=purchase_qs)
         purchase_value = received_lines.aggregate(
@@ -528,13 +524,13 @@ class DashboardView(APIView):
 
         today_sales = (
             Sale.objects.filter(
-                business=business, created_at__date=today,
+                business=business, created_at__gte=day_start(today),
                 status__in=[Sale.OPEN, Sale.CLOSED],
             ).aggregate(total=Sum('total_cost'))['total'] or Decimal(0)
         )
         month_sales = (
             Sale.objects.filter(
-                business=business, created_at__date__gte=month_start,
+                business=business, created_at__gte=day_start(month_start),
                 status__in=[Sale.OPEN, Sale.CLOSED],
             ).aggregate(total=Sum('total_cost'))['total'] or Decimal(0)
         )
@@ -588,7 +584,7 @@ class DashboardSummaryView(APIView):
         today_sales = (
             Sale.objects.filter(
                 business=business,
-                created_at__date=today,
+                created_at__gte=day_start(today),
                 status__in=[Sale.OPEN, Sale.CLOSED],
             ).aggregate(total=Sum('total_cost'))['total'] or Decimal(0)
         )
@@ -616,7 +612,7 @@ class DashboardSummaryView(APIView):
         top_item_qs = (
             SaleItem.objects.filter(
                 sale__business=business,
-                sale__created_at__date=today,
+                sale__created_at__gte=day_start(today),
                 sale__status__in=[Sale.OPEN, Sale.CLOSED],
             )
             .values('item__name')
@@ -690,10 +686,7 @@ class DashboardBranchSalesView(APIView):
             business=business,
             status__in=[Sale.OPEN, Sale.CLOSED],
         )
-        if start:
-            qs = qs.filter(created_at__date__gte=start)
-        if end:
-            qs = qs.filter(created_at__date__lte=end)
+        qs = filter_local_dates(qs, 'created_at', start, end)
 
         rows = (
             qs.values('branch__name')
@@ -727,8 +720,8 @@ class DashboardEmployeeSalesView(APIView):
         qs = Sale.objects.filter(
             business=business, status__in=[Sale.OPEN, Sale.CLOSED],
         )
-        for param, lookup in (('start', 'created_at__date__gte'),
-                              ('end', 'created_at__date__lte')):
+        for param, lookup, bound in (('start', 'created_at__gte', day_start),
+                                     ('end', 'created_at__lt', day_end)):
             raw = request.query_params.get(param)
             if not raw:
                 continue
@@ -737,7 +730,7 @@ class DashboardEmployeeSalesView(APIView):
             except ValueError:
                 return Response({param: 'Use YYYY-MM-DD.'},
                                 status=status.HTTP_400_BAD_REQUEST)
-            qs = qs.filter(**{lookup: day})
+            qs = qs.filter(**{lookup: bound(day)})
 
         totals = {
             row['created_by']: row

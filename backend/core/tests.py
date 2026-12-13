@@ -17,13 +17,16 @@ from decimal import Decimal
 
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import empty as lazy_sentinel
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from .dates import day_start
 from .models import (
     Branch,
     Brand,
@@ -4205,3 +4208,63 @@ class ActivityLogTests(_StockEntryBase):
         other = _make_user('else-admin', 'business_admin', _make_business('Else'))
         self.client.force_authenticate(other)
         self.assertEqual(self.client.get('/api/activity-logs/').data['count'], 0)
+
+
+class LocalDayFilterTests(_StockEntryBase):
+    """B-26: day filters must not depend on the database's time zone tables."""
+
+    def setUp(self):
+        super().setUp()
+        self.item.selling_price = Decimal('1000')
+        self.item.save(update_fields=['selling_price'])
+        self._stock(20, '500')
+
+    def _sale_at(self, when):
+        sale_id = self._sell(1).data['id']
+        Sale.objects.filter(pk=sale_id).update(created_at=when)
+        return sale_id
+
+    def test_today_starts_at_local_midnight(self):
+        midnight = day_start(self.today)
+        # Both fall on the previous day in UTC (Asia/Colombo is +05:30).
+        today_id = self._sale_at(midnight + timedelta(minutes=30))
+        self._sale_at(midnight - timedelta(minutes=30))
+        today = self.today.isoformat()
+
+        summary = self.client.get('/api/dashboard/summary/').data
+        self.assertEqual(Decimal(str(summary['today_sales'])), Decimal('1000'))
+        listed = self.client.get(
+            f'/api/sales/?date_from={today}&date_to={today}').data
+        self.assertEqual([row['id'] for row in listed['results']], [today_id])
+        rows = self.client.get('/api/reports/sales/').data
+        self.assertEqual(
+            [(str(r['date']), r['invoice_count'], r['profit']) for r in rows],
+            [(self._ago(1), 1, Decimal('500')), (today, 1, Decimal('500'))])
+        month = self.client.get('/api/reports/sales/?group_by=month').data
+        self.assertEqual(sum(r['invoice_count'] for r in month), 2)
+
+    def test_no_database_date_conversion(self):
+        self._sell(1)
+        day = self.today.isoformat()
+        urls = [
+            '/api/dashboard/',
+            '/api/dashboard/summary/',
+            f'/api/dashboard/branch-sales/?start={day}&end={day}',
+            f'/api/dashboard/employee-sales/?start={day}&end={day}',
+            f'/api/reports/sales/?from={day}&to={day}',
+            '/api/reports/sales/?group_by=month',
+            f'/api/reports/profit/?from={day}&to={day}',
+            f'/api/reports/tax/?from={day}&to={day}',
+            f'/api/reports/balance-sheet/?as_of={day}',
+            f'/api/sales/?date_from={day}&date_to={day}',
+        ]
+        for url in urls:
+            with self.subTest(url=url), CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.client.get(url).status_code, 200)
+                sql = ' '.join(q['sql'] for q in ctx.captured_queries)
+                self.assertNotIn('django_datetime_', sql)
+
+    def test_bad_report_date_is_rejected(self):
+        for value in ('yesterday', '2026-02-30'):
+            res = self.client.get(f'/api/reports/profit/?from={value}')
+            self.assertEqual(res.status_code, 400)

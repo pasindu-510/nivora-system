@@ -1,12 +1,14 @@
 """Sales, installments and payment endpoints (spec 6.4)."""
 from django.db import transaction
 from django.db.models import F
+from django.utils.dateparse import parse_date
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from ..activity import log_activity
+from ..dates import filter_local_dates
 from ..models import (
     ActivityLog,
     Installment,
@@ -66,24 +68,13 @@ class SaleViewSet(TenantModelViewSet):
         customer_nic = qp.get('customer_nic')
         if customer_nic:
             qs = qs.filter(customer__nic__icontains=customer_nic)
-        date_from = qp.get('date_from')
-        if date_from:
+        for param, bound in (('date_from', 'start'), ('date_to', 'end')):
             try:
-                from django.utils.dateparse import parse_date
-                parsed = parse_date(date_from)
-                if parsed is not None:
-                    qs = qs.filter(created_at__date__gte=parsed)
-            except Exception:
-                pass
-        date_to = qp.get('date_to')
-        if date_to:
-            try:
-                from django.utils.dateparse import parse_date
-                parsed = parse_date(date_to)
-                if parsed is not None:
-                    qs = qs.filter(created_at__date__lte=parsed)
-            except Exception:
-                pass
+                day = parse_date(qp.get(param) or '')
+            except ValueError:
+                continue
+            if day is not None:
+                qs = filter_local_dates(qs, 'created_at', **{bound: day})
         paid_status = qp.get('paid_status')
         if paid_status == 'fully_paid':
             qs = qs.filter(remaining_cost__lte=0)

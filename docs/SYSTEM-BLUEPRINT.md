@@ -1126,6 +1126,7 @@ Mobile: modals scroll instead of clipping their top; tables keep one line per ce
 | B-23 | Low | `views/reports.py` DashboardView/Summary/BranchSales docstrings vs code; frontend `DASHBOARD_VIEWERS` | Super admin sees "Dashboard" in the menu but the API returns 403 for them. | Super admin clicking Dashboard sees error widgets. |
 | B-24 | Low | `models.py` Customer.id_card_photo | ID-card photos are stored in the public media folder with guessable-ish paths and no auth. | Anyone with the URL can view a customer's NIC photo (privacy / PDPA risk). Serve through an authenticated endpoint instead. |
 | B-25 | Low | `hooks/useConnectionState.js` | 1.5 s timeout on slow shared hosting flips the pill to Offline; every open tab polls every 5 s. | False "Offline" warnings; avoidable load on the host. |
+| B-26 | **High** | `views/reports.py`, `views/sales.py` | Fixed 2026-12-13. `created_at__date` / `TruncDay` filters need `CONVERT_TZ`, which returns NULL on MySQL without time zone tables (production). SQLite tests did not show it. Use `core/dates.py` instead. | Dashboard, sales by employee, sales date filters and profit/tax/balance-sheet reports show 0 although sales exist. |
 
 ### Gaps (missing features rather than bugs)
 
