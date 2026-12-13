@@ -4460,3 +4460,57 @@ class StockInEditTests(_StockEntryBase):
             self.assertEqual(self.client.delete(
                 f'/api/stock-ins/{self.first.id}/').status_code, 403)
         self.assertEqual(self._lot(self.first), (10, 4))
+
+
+class OutOfStockFilterTests(_StockEntryBase):
+    """GET /api/items/?stocked=true&max_stock=N."""
+
+    def _codes(self, max_stock=0):
+        res = self.client.get(
+            f'/api/items/?stocked=true&max_stock={max_stock}'
+            '&ordering=stock_quantity,name')
+        return [row['code'] for row in res.data['results']]
+
+    def test_lists_only_stocked_products_at_or_below_the_count(self):
+        _make_item(self.biz, 'NEVER', '0', '10', opening=0)
+        self._stock(3, '100')
+        self.assertEqual(self._codes(), [])
+        self.assertEqual(self._codes(5), ['RC-1'])
+        self.assertEqual(self._codes(2), [])
+        self._sell(3)
+        self.assertEqual(self._codes(), ['RC-1'])
+
+    def test_search_narrows_the_list(self):
+        self._stock(1, '100')
+        url = '/api/items/?stocked=true&max_stock=5&q='
+        self.assertEqual(self.client.get(url + 'RC-').data['count'], 1)
+        self.assertEqual(self.client.get(url + 'zzz').data['count'], 0)
+
+    def test_supplier_brand_and_category_filters(self):
+        self.item.brand = Brand.objects.create(business=self.biz, name='Acme')
+        self.item.category = Category.objects.create(business=self.biz, name='Fans')
+        self.item.save(update_fields=['brand', 'category'])
+        self._stock(1, '100', 'PURCHASE')
+        other = Supplier.objects.create(business=self.biz, name='Other')
+
+        def count(query):
+            url = '/api/items/?stocked=true&max_stock=5&'
+            return self.client.get(url + query).data['count']
+
+        self.assertEqual(count(f'supplier={self.supplier.id}'), 1)
+        self.assertEqual(count(f'supplier={other.id}'), 0)
+        self.assertEqual(count(f'brand={self.item.brand_id}'), 1)
+        self.assertEqual(count(f'category={self.item.category_id}'), 1)
+        self.assertEqual(
+            self.client.get('/api/items/?supplier=abc').status_code, 400)
+
+    def test_a_removed_stock_in_does_not_count(self):
+        self._stock(3, '100')
+        lot = StockLot.objects.get(item=self.item)
+        self.client.delete(f'/api/stock-ins/{lot.id}/')
+        self.assertEqual(self._codes(), [])
+
+    def test_bad_count_is_rejected(self):
+        for value in ('-1', 'few', '1.5'):
+            res = self.client.get(f'/api/items/?max_stock={value}')
+            self.assertEqual(res.status_code, 400)

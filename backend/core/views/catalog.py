@@ -2,15 +2,18 @@
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Exists, F, OuterRef
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from .. import services
 from ..activity import label_of, log_activity
-from ..models import ActivityLog, Brand, Category, Item, StockLot, StockMovement
+from ..models import (
+    ActivityLog, Brand, Category, Item, PurchaseItem, StockLot, StockMovement,
+)
 from ..permissions import IsCashierOrAbove, IsManagerOrAbove
 from ..serializers import (
     BrandSerializer,
@@ -80,6 +83,26 @@ class ItemViewSet(TenantModelViewSet):
         qs = super().get_queryset()
         if self.request.query_params.get('low_stock') == 'true':
             qs = qs.filter(stock_quantity__lte=F('low_stock_threshold'))
+        # Only products that have had a purchase or opening stock entry.
+        if self.request.query_params.get('stocked') == 'true':
+            qs = qs.filter(Exists(StockLot.objects.filter(
+                item=OuterRef('pk'), quantity_total__gt=0,
+                source__in=services.STOCK_IN_SOURCES,
+            )))
+        max_stock = self.request.query_params.get('max_stock')
+        if max_stock:
+            if not max_stock.isdecimal():
+                raise ValidationError({'max_stock': 'Enter a whole number of 0 or more.'})
+            qs = qs.filter(stock_quantity__lte=int(max_stock))
+        # Products ever received from this supplier.
+        supplier = self.request.query_params.get('supplier')
+        if supplier:
+            if not supplier.isdecimal():
+                raise ValidationError({'supplier': 'Enter an id.'})
+            qs = qs.filter(Exists(PurchaseItem.objects.filter(
+                item=OuterRef('pk'), received_quantity__gt=0,
+                purchase__supplier_id=supplier,
+            )))
         return qs
 
     def get_serializer_class(self):

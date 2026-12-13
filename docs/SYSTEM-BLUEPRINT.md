@@ -739,7 +739,8 @@ Item list/detail JSON:
   "created_at":"…", "updated_at":"…" }            // timestamps on detail only
 ```
 Item filters: `category`, `brand`, `is_active`, `low_stock_threshold`,
-`low_stock=true`, `q` (code/name), ordering `code,name,cost_price,selling_price,stock_quantity`.
+`low_stock=true`, `stocked=true` (has a purchase or opening lot with quantity > 0),
+`max_stock=N` (`stock_quantity <= N`; 400 unless a whole number), `supplier=<id>` (ever received from them), `q` (code/name), ordering `code,name,cost_price,selling_price,stock_quantity`.
 Create extra write-only fields: `opening_stock`, `opening_branch`, `opening_unit_cost`.
 Duplicate code in same business → 400 `{"code": "An item with this code already exists in this business."}`.
 Delete with sale/purchase history → 400 `{"detail":"This item has sale or purchase history and cannot be deleted. Deactivate it instead."}`.
@@ -965,6 +966,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/items` | STAFF (write manager+) | product CRUD (no quantities or cost), per-branch stock, last cost, next FIFO cost and stock value (hidden for cashier) | items, categories, brands |
 | `/stock/in` | ADMIN_MANAGER | supplier purchase or opening stock in one step, optional price change, payment and received date | stock-ins, items, suppliers, branches, cash-accounts |
 | `/stock/history` | ADMIN_MANAGER (edit/delete: business_admin) | every purchase and opening stock line, with filters and correction | stock-ins |
+| `/stock/out` | ADMIN_MANAGER | previously stocked active products with stock ≤ N (default 0); supplier, brand and category filters | items (`stocked=true&max_stock=N`) |
 | `/categories`, `/brands` | ADMIN_MANAGER | CRUD | |
 | `/stock/purchases` | ADMIN_MANAGER | PO create, lines add/remove, place, cancel, receive | purchases.*, suppliers, items, branches |
 | `/stock/receive` | ADMIN_MANAGER | receive deliveries against ordered POs (partial quantities) | purchases.receive |
