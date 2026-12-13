@@ -18,7 +18,6 @@ const EMPTY_FORM = {
   phone: '',
   email: '',
   tax_rate: '',
-  cashier_discount_cap: '',
   max_users: '',
   max_branches: '',
   max_categories: '',
@@ -47,10 +46,6 @@ function validateBusiness(values) {
   if (!Number.isFinite(taxRate) || taxRate < 0) {
     errors.tax_rate = 'Enter a number of 0 or more.';
   }
-  const discountCap = values.cashier_discount_cap === '' ? 0 : Number(values.cashier_discount_cap);
-  if (!Number.isFinite(discountCap) || discountCap < 0) {
-    errors.cashier_discount_cap = 'Enter a number of 0 or more.';
-  }
   LIMIT_KEYS.forEach((key) => {
     const raw = (values[key] ?? '').trim();
     if (raw === '') return; // blank = unlimited
@@ -75,8 +70,6 @@ function buildPayload(values) {
     phone: values.phone.trim(),
     email: values.email.trim(),
     tax_rate: values.tax_rate === '' ? 0 : Number(values.tax_rate),
-    cashier_discount_cap:
-      values.cashier_discount_cap === '' ? 0 : Number(values.cashier_discount_cap),
     max_users: values.max_users.trim() === '' ? null : Number(values.max_users),
     max_branches: values.max_branches.trim() === '' ? null : Number(values.max_branches),
     max_categories: limitValue(values.max_categories),
@@ -158,20 +151,6 @@ function BusinessFormFields({ form, errors, onChange }) {
           inputMode="decimal"
           value={form.tax_rate}
           onChange={onChange('tax_rate')}
-          placeholder="0"
-        />
-      </FormField>
-      <FormField
-        label="Cashier discount cap (%)"
-        error={errors.cashier_discount_cap}
-        hint="Maximum discount a cashier may apply per sale."
-      >
-        <input
-          className="input"
-          name="cashier_discount_cap"
-          inputMode="decimal"
-          value={form.cashier_discount_cap}
-          onChange={onChange('cashier_discount_cap')}
           placeholder="0"
         />
       </FormField>
@@ -326,10 +305,6 @@ export default function AdminBusinessesPage() {
       email: row.email || '',
       tax_rate:
         row.tax_rate !== null && row.tax_rate !== undefined ? String(row.tax_rate) : '',
-      cashier_discount_cap:
-        row.cashier_discount_cap !== null && row.cashier_discount_cap !== undefined
-          ? String(row.cashier_discount_cap)
-          : '',
       max_users: row.max_users !== null && row.max_users !== undefined ? String(row.max_users) : '',
       max_branches:
         row.max_branches !== null && row.max_branches !== undefined

@@ -85,6 +85,8 @@ class BusinessAdmin(admin.ModelAdmin):
     )
     list_filter = ('is_active',)
     search_fields = ('name', 'email', 'phone')
+    # The shop's own business admin sets the cap (finance-settings).
+    readonly_fields = ('cashier_discount_cap',)
     fieldsets = (
         ('Business', {
             'fields': (

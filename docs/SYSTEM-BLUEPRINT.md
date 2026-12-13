@@ -861,7 +861,7 @@ includes overdue (any date ≤ today+days) where not fully settled; ordered due_
 | `/recurring-expenses/` CRUD | manager+ | `id,branch,category,category_name,description,amount,frequency,interval_days,next_due_date,is_active` |
 | `/capital-entries/` CRUD | business_admin | `id,date,type,amount,note,created_at` |
 | `/seasonal-discounts/` CRUD | manager+ | `id,name,scope,target_id,discount_percentage,start_date,end_date,is_active,created_at` |
-| `GET/PATCH /finance-settings/` | business_admin | `{tax_rate:"15.00", installment_interest_rate:"2.00"}` each 0–100 |
+| `GET/PATCH /finance-settings/` | business_admin | `{tax_rate:"15.00", installment_interest_rate:"2.00", cashier_discount_cap:"20.00"}` (among others), percentages 0–100 |
 | `GET/POST /business/logo/` | GET any; POST business_admin | POST multipart `logo` (jpeg/png/gif/webp, ≤2 MB; bytes verified with an image decoder, stored extension derived from the detected format) → 201 `{filename,url}`; GET → `{url,filename}` or `{none:true}` |
 
 ### 6.8 Users
@@ -876,6 +876,7 @@ includes overdue (any date ≤ today+days) where not fully settled; ordered due_
 `id,name,address,phone,email,logo,is_active,tax_rate,cashier_discount_cap,max_users,max_branches,
 backdate_limit_days,max_categories,max_brands,max_items,item_images_enabled,
 item_count,category_count,brand_count,branch_count,user_count,created_at,updated_at`.
+`cashier_discount_cap` is read-only here (new shops get 20); only the shop's business admin changes it, through `/finance-settings/`.
 Create auto-adds "Main Branch".
 
 `/admin/users/` (super_admin) — CRUD on any user; business required for business roles; seat limits enforced.

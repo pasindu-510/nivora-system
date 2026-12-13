@@ -1081,6 +1081,8 @@ class BusinessSerializer(serializers.ModelSerializer):
             'branch_count', 'user_count',
             'created_at', 'updated_at',
         ]
+        # The shop's own business admin sets this (finance-settings).
+        read_only_fields = ['cashier_discount_cap']
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -1222,13 +1224,17 @@ class BusinessFinanceSettingsSerializer(serializers.ModelSerializer):
         max_digits=5, decimal_places=2, min_value=0, max_value=100,
     )
     required_guarantors = serializers.IntegerField(min_value=0, max_value=2)
+    # Most a cashier may discount a sale, as a share of the subtotal.
+    cashier_discount_cap = serializers.DecimalField(
+        max_digits=5, decimal_places=2, min_value=0, max_value=100,
+    )
 
     class Meta:
         model = Business
         fields = [
             'tax_rate', 'installment_interest_rate', 'min_down_payment_percent',
             'installments_enabled', 'installment_monthly_interest_rate',
-            'required_guarantors',
+            'required_guarantors', 'cashier_discount_cap',
         ]
 
 

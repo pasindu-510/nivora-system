@@ -38,6 +38,13 @@ const SALES_FIELDS = [
     max: 100,
     hint: 'The default VAT rate applied to new sales and shown on the VAT report.',
   },
+  {
+    name: 'cashier_discount_cap',
+    label: 'Maximum cashier discount',
+    type: 'percent',
+    max: 100,
+    hint: 'The largest discount a cashier may give on a sale. Managers are not limited.',
+  },
 ];
 
 const INSTALLMENT_FIELDS = [

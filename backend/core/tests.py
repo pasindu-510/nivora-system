@@ -2672,7 +2672,7 @@ class BusinessFinanceSettingsTests(APITestCase):
         self.assertEqual(
             set(resp.data.keys()), {'tax_rate', 'installment_interest_rate', 'min_down_payment_percent',
              'installments_enabled', 'installment_monthly_interest_rate',
-             'required_guarantors'},
+             'required_guarantors', 'cashier_discount_cap'},
         )
         self.assertEqual(resp.data['tax_rate'], '10.00')
         self.assertIsInstance(resp.data['tax_rate'], str)
@@ -2788,7 +2788,7 @@ class BusinessFinanceSettingsTests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(set(resp.data.keys()), {'tax_rate', 'installment_interest_rate', 'min_down_payment_percent',
              'installments_enabled', 'installment_monthly_interest_rate',
-             'required_guarantors'})
+             'required_guarantors', 'cashier_discount_cap'})
         self.assertEqual(resp.data['tax_rate'], '10.00')
         self.assertEqual(resp.data['installment_interest_rate'], '0.00')
 
@@ -4268,3 +4268,48 @@ class LocalDayFilterTests(_StockEntryBase):
         for value in ('yesterday', '2026-02-30'):
             res = self.client.get(f'/api/reports/profit/?from={value}')
             self.assertEqual(res.status_code, 400)
+
+
+class CashierDiscountCapOwnershipTests(APITestCase):
+    """The business admin sets the cap; the super admin only sees it."""
+
+    URL = '/api/finance-settings/'
+
+    def setUp(self):
+        self.biz = _make_business('Cap Shop')
+        self.admin = _make_user('cap-admin', 'business_admin', self.biz)
+
+    def _cap(self):
+        self.biz.refresh_from_db()
+        return self.biz.cashier_discount_cap
+
+    def test_business_admin_changes_it_within_0_to_100(self):
+        self.client.force_authenticate(self.admin)
+        res = self.client.patch(
+            self.URL, {'cashier_discount_cap': '35'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self._cap(), Decimal('35'))
+        for bad in ('-1', '101'):
+            res = self.client.patch(
+                self.URL, {'cashier_discount_cap': bad}, format='json')
+            self.assertEqual(res.status_code, 400)
+        self.assertEqual(self._cap(), Decimal('35'))
+
+    def test_manager_and_cashier_cannot_change_it(self):
+        for role in ('manager', 'cashier'):
+            self.client.force_authenticate(
+                _make_user(f'cap-{role}', role, self.biz))
+            res = self.client.patch(
+                self.URL, {'cashier_discount_cap': '90'}, format='json')
+            self.assertEqual(res.status_code, 403)
+        self.assertEqual(self._cap(), Decimal('20'))
+
+    def test_super_admin_cannot_change_it(self):
+        self.client.force_authenticate(
+            _make_user('cap-root', RoleConstants.SUPER_ADMIN, None))
+        url = f'/api/admin/businesses/{self.biz.id}/'
+        res = self.client.patch(
+            url, {'cashier_discount_cap': '90'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(Decimal(res.data['cashier_discount_cap']), Decimal('20'))
+        self.assertEqual(self._cap(), Decimal('20'))
