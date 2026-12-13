@@ -78,7 +78,7 @@ export default function LoginPage() {
             </svg>
           </span>
           <div>
-            <p className="text-lg font-extrabold text-white">YourShop</p>
+            <p className="text-lg font-extrabold text-white">NIVORA SM</p>
             <p className="text-xs font-medium text-sidebar-muted">Electric and kitchen appliances</p>
           </div>
         </div>
@@ -134,7 +134,7 @@ export default function LoginPage() {
               </svg>
             </span>
             <div>
-              <p className="font-extrabold text-slate-900">YourShop</p>
+              <p className="font-extrabold text-slate-900">NIVORA SM</p>
               <p className="text-xs text-slate-500">Shop management</p>
             </div>
           </div>

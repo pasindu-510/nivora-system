@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 
-const APP_NAME = 'YourShop';
+const APP_NAME = 'NIVORA SM';
 
-/** Set document.title to "<title> · YourShop" while the page is mounted. */
+/** Set document.title to "<title> · NIVORA SM" while the page is mounted. */
 export function useDocumentTitle(title) {
   useEffect(() => {
     if (!title) return undefined;

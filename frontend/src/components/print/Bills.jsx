@@ -60,7 +60,7 @@ function BrandBlock({ sale }) {
         </div>
         <div className="min-w-0 text-[11px] leading-snug text-slate-700">
           <p className="text-[22px] font-extrabold leading-tight tracking-tight text-slate-900">
-            {sale.business_name || 'YourShop'}
+            {sale.business_name || 'NIVORA SM'}
           </p>
           {sale.business_address ? <p className="mt-0.5">{sale.business_address}</p> : null}
           {sale.business_phone ? <p>Tel: {sale.business_phone}</p> : null}

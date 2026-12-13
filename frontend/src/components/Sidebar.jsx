@@ -53,7 +53,7 @@ export default function Sidebar({ open, onClose, role, businessName, businessLog
           )}
           <div className="min-w-0">
             <p className="truncate text-base font-extrabold tracking-tight">
-              {businessName || 'YourShop'}
+              {businessName || 'NIVORA SM'}
             </p>
             <p className="truncate text-xs text-sidebar-muted">
               Appliance shop management
