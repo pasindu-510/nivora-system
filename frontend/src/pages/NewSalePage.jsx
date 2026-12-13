@@ -5,10 +5,12 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useApiMutation } from '../hooks/useApiMutation.js';
 import {
-  salesApi,
-  itemsApi,
   branchesApi,
+  brandsApi,
   cashAccountsApi,
+  categoriesApi,
+  itemsApi,
+  salesApi,
 } from '../api/endpoints.js';
 import { qk } from '../api/queryKeys.js';
 import { apiErrorMessage } from '../api/client.js';
@@ -17,6 +19,9 @@ import { balanceAfter, installmentPlan, minimumDownPayment } from '../utils/inst
 import PageHeader from '../components/PageHeader.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import EntryDateField, { pastDate, useBackdate } from '../components/EntryDateField.jsx';
+
+/** Most products listed at once in the picker. */
+const ITEM_LIMIT = 100;
 
 /** Installment frequency choices mirror `Sale.FREQUENCY_CHOICES` on the backend. */
 const FREQUENCY_OPTIONS = [
@@ -77,6 +82,9 @@ export default function NewSalePage() {
 
   useDocumentTitle('New Sale');
 
+  const [categoryId, setCategoryId] = useState('');
+  const [brandId, setBrandId] = useState('');
+
   // ── Debounce the item search box ──────────────────────────────────────────
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -95,11 +103,31 @@ export default function NewSalePage() {
   });
 
   // A past sale date prices items with the promotions active on that day.
-  const itemParams = { q: debouncedSearch, is_active: true, price_date: backDate };
+  const itemParams = {
+    q: debouncedSearch,
+    is_active: true,
+    price_date: backDate,
+    category: categoryId || undefined,
+    brand: brandId || undefined,
+    page_size: ITEM_LIMIT,
+  };
   const itemsQuery = useQuery({
     queryKey: qk.items.list(itemParams),
     queryFn: async () => (await itemsApi.list(itemParams)).data,
   });
+
+  const categoriesQuery = useQuery({
+    queryKey: qk.categories.list({ page_size: 100 }),
+    queryFn: async () => (await categoriesApi.list({ page_size: 100 })).data,
+  });
+  const brandsQuery = useQuery({
+    queryKey: qk.brands.list({ page_size: 100 }),
+    queryFn: async () => (await brandsApi.list({ page_size: 100 })).data,
+  });
+  const itemFilters = [
+    ['All categories', categoryId, setCategoryId, categoriesQuery.data?.results || []],
+    ['All brands', brandId, setBrandId, brandsQuery.data?.results || []],
+  ];
 
   // ── Mutation: create sale ─────────────────────────────────────────────────
   const createSale = useApiMutation((payload) => salesApi.create(payload), {
@@ -430,6 +458,24 @@ export default function NewSalePage() {
               onChange={(event) => setSearch(event.target.value)}
               autoComplete="off"
             />
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {itemFilters.map(([label, value, setValue, options]) => (
+                <select
+                  key={label}
+                  className="input"
+                  aria-label={label}
+                  value={value}
+                  onChange={(event) => setValue(event.target.value)}
+                >
+                  <option value="">{label}</option>
+                  {options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+              ))}
+            </div>
 
             <div className="mt-3 max-h-72 overflow-y-auto">
               {itemsQuery.isError ? (
@@ -442,9 +488,11 @@ export default function NewSalePage() {
                 <p className="px-1 py-6 text-center text-sm text-slate-500">
                   {itemsQuery.isPending
                     ? 'Loading products...'
-                    : debouncedSearch
-                      ? `No products match "${debouncedSearch}".`
-                      : 'Start typing to search for products.'}
+                    : categoryId || brandId
+                      ? 'No products match these filters.'
+                      : debouncedSearch
+                        ? `No products match "${debouncedSearch}".`
+                        : 'Start typing to search for products.'}
                 </p>
               ) : null}
 
@@ -480,6 +528,12 @@ export default function NewSalePage() {
                   );
                 })}
               </ul>
+              {itemsQuery.data && itemsQuery.data.count > ITEM_LIMIT ? (
+                <p className="px-1 py-2 text-center text-xs text-slate-500">
+                  Showing {ITEM_LIMIT} of {itemsQuery.data.count} products. Search or filter to
+                  narrow the list.
+                </p>
+              ) : null}
             </div>
           </section>
 
