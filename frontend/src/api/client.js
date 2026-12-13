@@ -47,6 +47,31 @@ export function forceLogout() {
   }
 }
 
+/* ------------------------------- attendance ------------------------------- */
+const SHOP_DEVICE_KEY = 'nivora.shopDevice';
+/** Requests count as "in use" for this long after the last input. */
+const IN_USE_MS = 60 * 1000;
+const PING_EVERY_MS = 2 * 60 * 1000;
+
+let lastInput = 0;
+let lastPing = 0;
+
+/** `{ id, token }` when this browser is a registered shop computer. */
+export function getShopDevice() {
+  if (!hasStorage()) return null;
+  try {
+    return JSON.parse(window.localStorage.getItem(SHOP_DEVICE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function setShopDevice(device) {
+  if (!hasStorage()) return;
+  if (device) window.localStorage.setItem(SHOP_DEVICE_KEY, JSON.stringify(device));
+  else window.localStorage.removeItem(SHOP_DEVICE_KEY);
+}
+
 export const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 20000,
@@ -59,8 +84,28 @@ api.interceptors.request.use((config) => {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
   }
+  // Only while somebody is at the screen: background refreshes of an idle tab
+  // must not move the employee's end time.
+  const device = getShopDevice();
+  if (device && Date.now() - lastInput < IN_USE_MS) {
+    config.headers['X-Shop-Device'] = device.token;
+  }
   return config;
 });
+
+function noteInput() {
+  const now = Date.now();
+  lastInput = now;
+  if (now - lastPing < PING_EVERY_MS || !getShopDevice() || !getAccessToken()) return;
+  lastPing = now;
+  api.post('/attendance/ping/').catch(() => {});
+}
+
+if (typeof window !== 'undefined') {
+  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach((type) => {
+    window.addEventListener(type, noteInput, { capture: true, passive: true });
+  });
+}
 
 let refreshPromise = null;
 

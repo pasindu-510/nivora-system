@@ -787,3 +787,54 @@ class ActivityLog(BusinessModel):
             models.Index(fields=['business', '-created_at']),
             models.Index(fields=['business', 'record_type', 'record_id']),
         ]
+
+
+# ── Attendance ──────────────────────────────────────────────────────────────
+
+class ShopDevice(BusinessModel):
+    """A computer in the shop. Attendance counts only use made on one.
+
+    The device keeps a random token; only its hash is stored here.
+    """
+
+    name = models.CharField(max_length=100)
+    token_hash = models.CharField(max_length=64, unique=True)
+    is_active = models.BooleanField(default=True)
+    registered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='+',
+    )
+
+    class Meta:
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class AttendanceDay(BusinessModel):
+    """First and last use of the system by one person on one local day."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='attendance_days',
+    )
+    date = models.DateField()
+    first_seen = models.DateTimeField()
+    last_seen = models.DateTimeField()
+    device = models.ForeignKey(
+        ShopDevice, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+',
+    )
+
+    class Meta:
+        ordering = ['-date', 'first_seen']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'date'], name='one_attendance_row_per_day'
+            ),
+        ]
+        indexes = [models.Index(fields=['business', 'date'])]
+
+    def __str__(self):
+        return f'{self.user_id} {self.date}'

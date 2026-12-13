@@ -875,6 +875,22 @@ includes overdue (any date ≤ today+days) where not fully settled; ordered due_
 | `GET/PATCH /finance-settings/` | business_admin | `{tax_rate:"15.00", installment_interest_rate:"2.00", cashier_discount_cap:"20.00"}` (among others), percentages 0–100 |
 | `GET/POST /business/logo/` | GET any; POST business_admin | POST multipart `logo` (jpeg/png/gif/webp, ≤2 MB; bytes verified with an image decoder, stored extension derived from the detected format) → 201 `{filename,url}`; GET → `{url,filename}` or `{none:true}` |
 
+### Attendance
+
+Models: `ShopDevice{business,name,token_hash,is_active,registered_by}` and
+`AttendanceDay{business,user,date,first_seen,last_seen,device}` (unique user + date).
+
+The SPA sends `X-Shop-Device: <token>` only from a registered computer and only within 60 s of mouse,
+keyboard or touch input, and pings every 2 minutes while input continues. `AttendanceJWTAuthentication`
+then stamps the user's row for the local day with server time: `first_seen` once, `last_seen` at most once
+a minute. A token of another business or a removed device is ignored.
+
+| Path | Roles | Notes |
+|---|---|---|
+| `GET/POST /shop-devices/`, `DELETE /shop-devices/{id}/` | business_admin | POST `{name}` returns `token` once; delete deactivates |
+| `POST /attendance/ping/` | any signed-in user | 204 |
+| `GET /attendance/?from=&to=&user=` | business_admin | default today, at most 92 days; `[{user_id,username,full_name,role,date,start,end,minutes,device}]`; a single day also lists active users with `start:null` |
+
 ### 6.8 Users
 
 `/users/` (business_admin, own business only):
@@ -967,6 +983,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/stock/in` | ADMIN_MANAGER | supplier purchase or opening stock in one step, optional price change, payment and received date | stock-ins, items, suppliers, branches, cash-accounts |
 | `/stock/history` | ADMIN_MANAGER (edit/delete: business_admin) | every purchase and opening stock line, with filters and correction | stock-ins |
 | `/stock/out` | ADMIN_MANAGER | previously stocked active products with stock ≤ N (default 0); supplier, brand and category filters | items (`stocked=true&max_stock=N`) |
+| `/attendance` | BUSINESS_ADMINS | start/end per employee per day; register or remove shop computers | attendance, shop-devices |
 | `/categories`, `/brands` | ADMIN_MANAGER | CRUD | |
 | `/stock/purchases` | ADMIN_MANAGER | PO create, lines add/remove, place, cancel, receive | purchases.*, suppliers, items, branches |
 | `/stock/receive` | ADMIN_MANAGER | receive deliveries against ordered POs (partial quantities) | purchases.receive |

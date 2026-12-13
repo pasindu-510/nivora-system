@@ -96,6 +96,9 @@ from .views.stock import StockInDetailView, StockInView, StockLotViewSet, StockM
 from .views.suppliers import PurchaseViewSet, SupplierViewSet
 from .views.users import BusinessUserViewSet
 from .views.business_logo import BusinessLogoView
+from .views.attendance import (
+    AttendancePingView, AttendanceView, ShopDeviceDetailView, ShopDeviceView,
+)
 from .views.health import HealthView
 
 router = DefaultRouter()
@@ -145,6 +148,10 @@ urlpatterns = [
     path('health/', HealthView.as_view(), name='health'),
     path('stock-ins/', StockInView.as_view(), name='stock-in'),
     path('stock-ins/<int:pk>/', StockInDetailView.as_view(), name='stock-in-detail'),
+    path('attendance/', AttendanceView.as_view(), name='attendance'),
+    path('attendance/ping/', AttendancePingView.as_view(), name='attendance-ping'),
+    path('shop-devices/', ShopDeviceView.as_view(), name='shop-devices'),
+    path('shop-devices/<int:pk>/', ShopDeviceDetailView.as_view(), name='shop-device'),
     path('auth/', include(auth_urlpatterns)),
     path('reports/', include(report_urlpatterns)),
     path('dashboard/', DashboardView.as_view(), name='dashboard'),

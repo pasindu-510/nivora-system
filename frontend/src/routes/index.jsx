@@ -21,6 +21,7 @@ import StockReceivePage from '../pages/StockReceivePage.jsx';
 import StockInPage from '../pages/StockInPage.jsx';
 import StockInHistoryPage from '../pages/StockInHistoryPage.jsx';
 import OutOfStockPage from '../pages/OutOfStockPage.jsx';
+import AttendancePage from '../pages/AttendancePage.jsx';
 import StockLotsPage from '../pages/StockLotsPage.jsx';
 import StockMovementsPage from '../pages/StockMovementsPage.jsx';
 import SuppliersPage from '../pages/SuppliersPage.jsx';
@@ -119,6 +120,7 @@ export default function AppRoutes() {
         <Route path="/settings/manage-business" element={guarded(BUSINESS_ADMINS, <ManageBusinessPage />)} />
         <Route path="/users" element={guarded(BUSINESS_ADMINS, <UsersPage />)} />
         <Route path="/branches" element={guarded(BUSINESS_ADMINS, <BranchesPage />)} />
+        <Route path="/attendance" element={guarded(BUSINESS_ADMINS, <AttendancePage />)} />
         <Route path="/activity-log" element={guarded(BUSINESS_ADMINS, <ActivityLogPage />)} />
 
         {/* Platform — super admin only */}

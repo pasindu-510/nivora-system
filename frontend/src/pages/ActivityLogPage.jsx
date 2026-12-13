@@ -18,6 +18,7 @@ const ACTIONS = {
 
 const RECORD_TYPES = {
   STOCK_IN: 'Stock in',
+  SHOP_DEVICE: 'Shop computer',
   SALE: 'Sale',
   PRODUCT: 'Product',
   CATEGORY: 'Category',

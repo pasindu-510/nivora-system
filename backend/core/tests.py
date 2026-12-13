@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.utils.functional import empty as lazy_sentinel
 from rest_framework import status
 from rest_framework.test import APITestCase
+from rest_framework_simplejwt.tokens import AccessToken
 
 from .dates import day_start
 from .models import (
@@ -51,6 +52,8 @@ from .models import (
     SupplierPayment,
     User,
     ActivityLog,
+    AttendanceDay,
+    ShopDevice,
 )
 from .services import (
     installment_amount,
@@ -4514,3 +4517,97 @@ class OutOfStockFilterTests(_StockEntryBase):
         for value in ('-1', 'few', '1.5'):
             res = self.client.get(f'/api/items/?max_stock={value}')
             self.assertEqual(res.status_code, 400)
+
+
+class AttendanceTests(APITestCase):
+    """First and last use per day, counted on shop computers only.
+
+    Uses real tokens: ``force_authenticate`` would skip the recording.
+    """
+
+    def setUp(self):
+        self.biz = _make_business('Clock Shop')
+        self.admin = _make_user('clock-admin', 'business_admin', self.biz)
+        self.cashier = _make_user('clock-cashier', 'cashier', self.biz)
+        self.token = self._register(self.admin)
+
+    def _auth(self, user, device=None):
+        headers = {
+            'HTTP_AUTHORIZATION': f'Bearer {AccessToken.for_user(user)}',
+        }
+        if device:
+            headers['HTTP_X_SHOP_DEVICE'] = device
+        self.client.credentials(**headers)
+
+    def _register(self, admin, name='Counter'):
+        self._auth(admin)
+        res = self.client.post('/api/shop-devices/', {'name': name}, format='json')
+        self.assertEqual(res.status_code, 201)
+        return res.data['token']
+
+    def _ping(self, user, device):
+        self._auth(user, device)
+        return self.client.post('/api/attendance/ping/')
+
+    def _report(self, query=''):
+        self._auth(self.admin)
+        return self.client.get('/api/attendance/' + query)
+
+    def _row_of(self, user):
+        return next(r for r in self._report().data if r['user_id'] == user.pk)
+
+    def test_start_is_kept_and_end_moves(self):
+        self.assertEqual(self._ping(self.cashier, self.token).status_code, 204)
+        record = AttendanceDay.objects.get(user=self.cashier)
+        earlier = record.first_seen - timedelta(hours=8)
+        AttendanceDay.objects.filter(pk=record.pk).update(
+            first_seen=earlier, last_seen=earlier)
+        self._ping(self.cashier, self.token)
+        record.refresh_from_db()
+        self.assertEqual(record.first_seen, earlier)
+        self.assertGreater(record.last_seen, earlier + timedelta(hours=7))
+        self.assertEqual(AttendanceDay.objects.count(), 1)
+        row = self._row_of(self.cashier)
+        self.assertGreaterEqual(row['minutes'], 480)
+        self.assertEqual(row['device'], 'Counter')
+
+    def test_only_registered_computers_of_the_same_business_count(self):
+        other = _make_business('Other Clock')
+        other_token = self._register(
+            _make_user('other-admin', 'business_admin', other))
+        for device in (None, 'made-up', other_token):
+            self.assertEqual(
+                self._ping(self.cashier, device).status_code, 204)
+        self.assertFalse(AttendanceDay.objects.exists())
+        self.assertIsNone(self._row_of(self.cashier)['start'])
+
+    def test_a_removed_computer_stops_counting(self):
+        device = ShopDevice.objects.get(business=self.biz)
+        self._auth(self.admin)
+        res = self.client.delete(f'/api/shop-devices/{device.id}/')
+        self.assertEqual(res.status_code, 204)
+        self._ping(self.cashier, self.token)
+        self.assertFalse(AttendanceDay.objects.exists())
+
+    def test_only_the_business_admin_can_see_or_register(self):
+        for role in ('manager', 'cashier'):
+            self._auth(_make_user(f'clock-{role}-2', role, self.biz))
+            self.assertEqual(
+                self.client.get('/api/attendance/').status_code, 403)
+            self.assertEqual(self.client.post(
+                '/api/shop-devices/', {'name': 'x'}, format='json'
+            ).status_code, 403)
+
+    def test_range_is_checked(self):
+        for query in ('?from=nope', '?from=2026-01-01&to=2026-12-31',
+                      '?from=2026-02-02&to=2026-02-01'):
+            self.assertEqual(self._report(query).status_code, 400)
+
+    def test_the_browser_may_send_the_device_header(self):
+        res = self.client.options(
+            '/api/attendance/ping/',
+            HTTP_ORIGIN='http://localhost:5173',
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST',
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS='x-shop-device',
+        )
+        self.assertIn('x-shop-device', res['Access-Control-Allow-Headers'])

@@ -29,6 +29,14 @@ export const dashboardApi = {
 };
 
 /* ------------------------------ Activity log ------------------------------ */
+export const attendanceApi = {
+  /** GET /api/attendance/ — start/end per employee per day (business admin) */
+  list: (params) => api.get('/attendance/', { params }),
+  devices: () => api.get('/shop-devices/'),
+  register: (data) => api.post('/shop-devices/', data),
+  removeDevice: (id) => api.delete(`/shop-devices/${id}/`),
+};
+
 export const activityLogsApi = {
   /** GET /api/activity-logs/ — business admin only */
   list: (params) => api.get('/activity-logs/', { params }),

@@ -151,6 +151,8 @@ class TenantIsolationTests(APITestCase):
             f"/api/expenses/?category={a['expense-categories']}",
             f"/api/activity-logs/?record_id={a['brands']}",
             '/api/customers/?blacklisted=false',
+            '/api/attendance/', f"/api/attendance/?user={a['users']}",
+            '/api/shop-devices/',
             '/api/stock-ins/', f"/api/stock-ins/?supplier={a['suppliers']}",
             f"/api/stock-ins/?item={a['items']}",
         ]
