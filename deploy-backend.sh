@@ -38,6 +38,30 @@ python manage.py migrate --noinput
 step "Collecting static files"
 python manage.py collectstatic --noinput -v 0
 
+# Frontend: deploy.ps1 (on the PC) uploads the built SPA as this zip. Install it
+# into the SPA web root, keeping media/, static/ and .htaccess there.
+FRONT_ZIP="$HOME/nivora-frontend-dist.zip"
+SPA_DIR="$HOME/public_html/system.nivora.lk"
+if [ -f "$FRONT_ZIP" ]; then
+  step "Installing frontend"
+  STAGE="$(mktemp -d "$HOME/.nivora-spa.XXXXXX")"
+  python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$FRONT_ZIP" "$STAGE"
+  if [ ! -f "$STAGE/index.html" ] || [ ! -d "$STAGE/assets" ]; then
+    echo "Frontend zip has no index.html/assets — not installing it."
+    rm -rf "$STAGE"
+    exit 1
+  fi
+  mkdir -p "$SPA_DIR/assets"
+  cp -a "$STAGE/assets/." "$SPA_DIR/assets/"                      # new assets first
+  find "$STAGE" -maxdepth 1 -type f ! -name index.html -exec cp -a {} "$SPA_DIR/" \;
+  cp -a "$STAGE/index.html" "$SPA_DIR/index.html"                  # then switch over
+  for f in "$SPA_DIR"/assets/*; do                                 # drop old assets
+    [ -e "$STAGE/assets/$(basename "$f")" ] || rm -rf -- "$f"
+  done
+  rm -rf "$STAGE" "$FRONT_ZIP"
+  echo "Frontend installed in $SPA_DIR."
+fi
+
 step "Restarting the app"
 mkdir -p tmp && touch tmp/restart.txt
 if command -v cloudlinux-selector >/dev/null 2>&1; then

@@ -244,7 +244,13 @@ The platform starts empty. Create the first shop via the **Django admin** (super
 
 ## Updating / redeploying later
 
-**Backend only** — upload changed files, then:
+**One command from the PC (backend + frontend):**
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy.ps1      # -SkipTests, -BackendOnly
+```
+It refuses uncommitted backend/frontend changes. It then runs the backend tests, builds and zips the SPA, and pushes `main`. Over SSH (`nivoralk@nivora.lk`, **port 1243**, key `~/.ssh/nivora_deploy`, whose `.pub` is imported and authorized in cPanel → Security → SSH Access) it copies the zip to `~/nivora-frontend-dist.zip`. It then pulls `~/repositories/nivora-system` (auto-stashing stray server edits) and runs `deploy-backend.sh`: pip, migrate, collectstatic, SPA install into `public_html/system.nivora.lk` (keeping `media/`, `static/` and `.htaccess`), restart and health check. In cPanel Terminal, `deploy` still runs the same server script by hand.
+
+**Manual — backend only** — upload changed files, then:
 ```bash
 cd ~/shopapi && $VENV_PY -m pip install -r requirements.txt --upgrade
 $VENV_PY manage.py migrate --noinput
