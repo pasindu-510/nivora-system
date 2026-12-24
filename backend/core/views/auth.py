@@ -5,6 +5,7 @@
 - ``GET  /api/auth/me/`` — current user profile (with business info).
 """
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,6 +13,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .auth_serializers import LoginRequestSerializer
+from .. import login_guard
 from ..serializers import UserSerializer
 
 
@@ -21,9 +23,23 @@ class LoginView(APIView):
     permission_classes = (AllowAny,)
 
     def post(self, request):
+        username = str(request.data.get('username') or '')
+        if username and login_guard.is_locked(username):
+            return Response(
+                {'detail': login_guard.lockout_message()},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         ser = LoginRequestSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
+        if not ser.is_valid():
+            codes = [
+                getattr(err, 'code', None)
+                for err in ser.errors.get('non_field_errors', [])
+            ]
+            if 'invalid_credentials' in codes:
+                login_guard.record_failure(username)
+            raise ValidationError(ser.errors)
         user = ser.validated_data['user']
+        login_guard.reset(username)
         refresh = RefreshToken.for_user(user)
         return Response(
             {

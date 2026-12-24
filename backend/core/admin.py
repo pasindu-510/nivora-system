@@ -4,11 +4,13 @@ Uses a custom ``AdminSite`` instance (``admin_site``) instead of replacing
 ``django.contrib.admin`` so the API root stays clean and the site name is
 meaningful for super admins.
 """
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.html import format_html
 
+from . import login_guard
 from .models import (
     Branch,
     Brand,
@@ -46,6 +48,21 @@ class AdminSite(admin.AdminSite):
     site_header = 'Shop System Administration'
     site_title = 'Shop Admin'
     index_title = 'Tenant & Business Overview'
+
+    def login(self, request, extra_context=None):
+        """Django's admin login plus the same failed-attempt lockout as the API."""
+        if request.method != 'POST':
+            return super().login(request, extra_context)
+        username = request.POST.get('username', '')
+        if username and login_guard.is_locked(username):
+            messages.error(request, login_guard.lockout_message())
+            return redirect(request.get_full_path())
+        response = super().login(request, extra_context)
+        if request.user.is_authenticated and request.user.is_staff:
+            login_guard.reset(username)
+        elif username:
+            login_guard.record_failure(username)
+        return response
 
 
 admin_site = AdminSite(name='shop_admin')

@@ -180,6 +180,12 @@ npm run build     # outputs dist/ with the production API URL baked in
 
 ```apache
 Options -MultiViews -Indexes
+# Security headers (the SPA keeps JWTs in localStorage, so limit framing/sniffing).
+<IfModule mod_headers.c>
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "same-origin"
+</IfModule>
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /

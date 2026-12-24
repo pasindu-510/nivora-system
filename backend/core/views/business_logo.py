@@ -91,6 +91,11 @@ class IsBusinessAdminOrReadOnly(BasePermission):
         user = request.user
         if not (user and user.is_authenticated and user.is_active):
             return False
+        # A deactivated business locks out its staff everywhere (B-19).
+        business = getattr(user, 'business', None)
+        if business is not None and not business.is_active:
+            self.message = 'This business account is deactivated.'
+            return False
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             return user.role == RoleConstants.BUSINESS_ADMIN
         return True

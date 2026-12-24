@@ -37,3 +37,4 @@ build_out.txt
 .codegraph/
 .playwright-mcp/
 .omo/
+backend/.cache/

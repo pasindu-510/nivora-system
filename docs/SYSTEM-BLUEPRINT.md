@@ -717,7 +717,7 @@ except health, login, refresh. Trailing slashes are required. "CRUD" =
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/health/` | — | `200 {"status":"ok"}` (no auth, no DB) |
-| POST | `/auth/login/` | `{username, password}` | `200 {access, refresh, user:<User>}`; 400 `{"non_field_errors":["Invalid credentials or inactive account."]}` |
+| POST | `/auth/login/` | `{username, password}` | `200 {access, refresh, user:<User>}`; 400 `{"non_field_errors":["Invalid credentials or inactive account."]}`; 429 `{detail}` after `LOGIN_MAX_FAILURES` (10) wrong passwords for that username within `LOGIN_LOCKOUT_SECONDS` (900 s) — counted per username (case-insensitive), cleared by a successful login; the Django admin login shares the same counter |
 | POST | `/auth/refresh/` | `{refresh}` | `200 {access}` |
 | GET | `/auth/me/` | — | `<User>` |
 
@@ -909,7 +909,7 @@ a minute. A token of another business or a removed device is ignored.
 
 `/users/` (business_admin, own business only):
 * list → paginated User objects plus top-level `max_users`, `seats_used`.
-* create `{username, password (≥8), full_name?, phone?, role (business_admin|manager|cashier), branch?, is_active?, email?}`; business is forced; `branch` must be own business; seat limit enforced.
+* create `{username, password (≥8, must pass Django's `AUTH_PASSWORD_VALIDATORS`: not common, not all digits, not like the username/name/email — also on password reset), full_name?, phone?, role (business_admin|manager|cashier), branch?, is_active?, email?}`; business is forced; `branch` must be own business; seat limit enforced.
 * update/patch: same fields; cannot set foreign business, cannot assign `super_admin`,
   cannot deactivate or change role of yourself. Password optional (reset when present).
 
@@ -938,7 +938,7 @@ Create auto-adds "Main Branch".
 | `/dashboard/branch-sales/` | `start,end` | `[{branch,total}]` (non-zero, desc) |
 | `/dashboard/employee-sales/` | `start,end` | manager+. `[{user_id,username,full_name,role,sales_count,installment_count,total}]`, by `Sale.created_by` (the logged-in user); active users incl. zero, plus inactive sellers; cancelled excluded; total desc. `GET /sales/?created_by=` lists one seller's sales |
 
-Other routes: `/admin/` (Django admin site), `/api/schema/` (OpenAPI), `/api/docs/` (Swagger UI),
+Other routes: `/admin/` (Django admin site), `/api/schema/` (OpenAPI), `/api/docs/` (Swagger UI) — both staff-only (`is_staff`; log in at `/admin/` first, session auth),
 `/media/<path>` (dev fallback file serving).
 
 ---

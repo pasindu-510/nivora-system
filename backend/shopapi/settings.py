@@ -7,10 +7,12 @@ Environment-driven configuration:
   and DEBUG=False via .env (python-dotenv loads it below).
 """
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 
 from dotenv import load_dotenv
 
@@ -31,7 +33,8 @@ def env_list(name, default=''):
 
 # ── Core security ────────────────────────────────────────────────────────────
 # Production MUST set DJANGO_SECRET_KEY in .env (see .env.example).
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'insecure-dev-only-secret-key-change-me')
+DEV_SECRET_KEY = 'insecure-dev-only-secret-key-change-me'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip() or DEV_SECRET_KEY
 DEBUG = env_bool('DEBUG', False)
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver')
 
@@ -130,6 +133,13 @@ if DB_ENGINE in ('mysql', 'mariadb'):
             'OPTIONS': {'charset': 'utf8mb4'},
         }
     }
+    # A MySQL database means a real deployment: never sign JWTs and photo
+    # links with the development key, which is in the source code.
+    if SECRET_KEY == DEV_SECRET_KEY:
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY is not set in backend/.env. Refusing to start '
+            'with the development key.'
+        )
 else:
     DATABASES = {
         'default': {
@@ -189,6 +199,13 @@ SPECTACULAR_SETTINGS = {
     ),
     'VERSION': '0.1.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    # /api/schema/ and /api/docs/ are for platform staff only. The Swagger
+    # page is opened in the browser after logging in to /admin/ (session).
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.IsAdminUser'],
+    'SERVE_AUTHENTICATION': [
+        'rest_framework.authentication.SessionAuthentication',
+        'core.authentication.AttendanceJWTAuthentication',
+    ],
 }
 
 # ── CORS (React SPA on another origin) ───────────────────────────────────────
@@ -197,6 +214,30 @@ CORS_ALLOWED_ORIGINS = env_list(
 )
 CORS_ALLOW_ALL_ORIGINS = env_bool('CORS_ALLOW_ALL_ORIGINS', False)
 CORS_ALLOW_HEADERS = (*default_headers, 'x-shop-device')
+
+# ── Cookies (Django admin only; the SPA uses JWTs) ───────────────────────────
+# Secure cookies are only sent over HTTPS. Browsers treat http://localhost as
+# secure, so local admin logins still work. Set SECURE_COOKIES=False to opt out.
+SESSION_COOKIE_SECURE = env_bool('SECURE_COOKIES', True)
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+SESSION_COOKIE_HTTPONLY = True
+
+# ── Cache (shared login-failure counters, core/login_guard.py) ──────────────
+# File-based so every Passenger worker process sees the same counters.
+# Tests use an in-memory cache so runs never share state.
+if len(sys.argv) > 1 and sys.argv[1] == 'test':
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+            'LOCATION': os.environ.get('CACHE_DIR', str(BASE_DIR / '.cache')),
+        }
+    }
+
+# Failed password logins allowed per username before a lockout, and its length.
+LOGIN_MAX_FAILURES = int(os.environ.get('LOGIN_MAX_FAILURES', '10'))
+LOGIN_LOCKOUT_SECONDS = int(os.environ.get('LOGIN_LOCKOUT_SECONDS', '900'))
 
 # ── Internationalization / time ──────────────────────────────────────────────
 LANGUAGE_CODE = 'en-us'

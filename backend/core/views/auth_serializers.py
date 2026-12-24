@@ -16,7 +16,7 @@ class LoginRequestSerializer(serializers.Serializer):
         if user is None or not user.is_active:
             raise serializers.ValidationError(
                 'Invalid credentials or inactive account.',
-                code='authentication',
+                code='invalid_credentials',
             )
         business = getattr(user, 'business', None)
         if business is not None and not business.is_active:

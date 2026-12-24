@@ -4,9 +4,12 @@ Business-level models get queryset scoping through
 ``core.viewsets.TenantModelViewSet``; serializers handle payload
 validation and write the ``business`` FK when saving.
 """
+import copy
 from decimal import Decimal
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.urls import reverse
 from django.utils.dateparse import parse_date
@@ -1333,6 +1336,22 @@ class UserCreateSerializer(serializers.ModelSerializer):
             'username', 'password', 'full_name', 'phone', 'role',
             'business', 'branch', 'is_active', 'email',
         ]
+
+    def validate(self, attrs):
+        """Apply AUTH_PASSWORD_VALIDATORS to every new or reset password
+        (set_password alone skips them)."""
+        attrs = super().validate(attrs)
+        password = attrs.get('password')
+        if password:
+            candidate = copy.copy(self.instance) if self.instance else User()
+            for field in ('username', 'full_name', 'email'):
+                if field in attrs:
+                    setattr(candidate, field, attrs[field])
+            try:
+                validate_password(password, user=candidate)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError({'password': list(exc.messages)})
+        return attrs
 
     def create(self, validated_data):
         password = validated_data.pop('password')
