@@ -1487,6 +1487,7 @@ class DashboardSummaryTests(APITestCase):
             'today_sales', 'low_stock_count', 'low_stock_items',
             'top_item', 'due_installments_count', 'due_installments_list',
             'open_sales', 'stock_cost_value', 'stock_selling_value',
+            'cash_advances_pending',
         }
         self.assertEqual(set(resp.data.keys()), expected_keys)
 

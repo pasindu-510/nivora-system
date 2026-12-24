@@ -239,6 +239,8 @@ export const expensesApi = {
   update: (id, data) => api.put(`/expenses/${id}/`, data),
   patch: (id, data) => api.patch(`/expenses/${id}/`, data),
   remove: (id) => api.delete(`/expenses/${id}/`),
+  /** POST /api/expenses/:id/refill/ — put cash back against a cash advance */
+  refill: (id, data) => api.post(`/expenses/${id}/refill/`, data),
 };
 
 export const recurringExpensesApi = {

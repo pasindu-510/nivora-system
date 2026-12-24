@@ -375,9 +375,21 @@ reports use it, else `created_at`), `notes text`, `ordered_by FK User null`.
 ### 4.10 Bookkeeping
 
 **CashAccount (T)**: `name`, `type enum CASH|BANK`, `opening_balance decimal(14,2)`, `is_active`.
-**ExpenseCategory (T)**: `name`, `is_active`.
+**ExpenseCategory (T)**: `name`, `is_active`, `system_key enum REFILL null` (not editable;
+unique per business). Every business has one built-in **"Cash Advance (Refill)"** category
+(`system_key=REFILL`), created on first listing of `/expense-categories/`; it cannot be
+renamed, changed or deleted through the API.
 **Expense (T)**: `branch FK null`, `category FK (protect)`, `description str(200)`,
 `amount decimal(12,2)`, `expense_date date`, `cash_account FK null`, `paid_by FK User null`, `note`.
+An expense in the REFILL category is a **cash advance**: cash taken from a drawer that is
+to be put back. It lowers the cash account at once but is **not a cost** (left out of
+profit, retained earnings and `expense_month`); what is not yet refilled is an asset.
+**ExpenseRefill (T)**: `expense FK (cascade)`, `amount decimal(12,2)`, `refill_date date`,
+`cash_account FK null` (copied from the advance), `recorded_by FK User null`, `note`.
+Several (partial) refills per advance; Σ refills ≤ advance amount, enforced under a row
+lock. `refill_date` follows the back-date limit and is not before `expense_date`. Editing
+an advance that has refills cannot lower its amount below Σ refills or move it to another
+category or cash account; deleting it deletes its refills.
 **SupplierPayment (T)**: `supplier FK (cascade)`, `purchase FK null (set null)`,
 `amount`, `payment_date date`, `cash_account FK null`, `paid_by FK User null`, `note`.
 **CapitalEntry (T)**: `date`, `type enum OWNER_IN|OWNER_OUT`, `amount decimal(14,2)`, `note`.
@@ -662,7 +674,8 @@ balance = total_billed - total_paid
 ```
 balance(acct) = opening_balance
               + Σ Payment.amount        where cash_account = acct
-              − Σ Expense.amount        where cash_account = acct
+              + Σ ExpenseRefill.amount  where cash_account = acct
+              − Σ Expense.amount        where cash_account = acct   (cash advances included)
               − Σ SupplierPayment.amount where cash_account = acct
 ```
 Capital entries are **not** included; payments recorded without a cash account are
@@ -867,8 +880,9 @@ includes overdue (any date ≤ today+days) where not fully settled; ordered due_
 | Path | Roles | Fields |
 |---|---|---|
 | `/cash-accounts/` CRUD | read staff, write business_admin | `id,name,type,opening_balance,balance (derived),is_active,created_at`; filters `type,is_active` |
-| `/expense-categories/` CRUD | read manager+, write business_admin | `id,name,is_active` |
-| `/expenses/` CRUD | manager+ | `id,branch,branch_name,category,category_name,description,amount,expense_date,cash_account,paid_by,note,created_at`; create body `{branch?,category,description,amount>=0.01,expense_date? (default today),cash_account?}`; filters `branch,category,expense_date,cash_account` |
+| `/expense-categories/` CRUD | read manager+, write business_admin | `id,name,is_active,is_refill` (read-only); update/delete of the built-in refill category → 400 |
+| `/expenses/` CRUD | manager+ | `id,branch,branch_name,category,category_name,description,amount,expense_date,cash_account,paid_by,note,created_at,is_refill,refilled_amount,refill_pending,refill_status (PENDING\|PARTIAL\|REFILLED, null if not an advance),refills[{id,amount,refill_date,cash_account,recorded_by,recorded_by_name,note,created_at}]`; create body `{branch?,category,description,amount>=0.01,expense_date? (default today),cash_account?}`; filters `branch,category,expense_date,cash_account,refill_status=pending\|refilled` |
+| `/expenses/{id}/refill/` POST | manager+ | body `{amount>=0.01, refill_date? (default today), note?}` → 201 with the updated expense; 400 `{detail}` if not a cash advance, amount > still to refill, or bad date |
 | `/recurring-expenses/` CRUD | manager+ | `id,branch,category,category_name,description,amount,frequency,interval_days,next_due_date,is_active` |
 | `/capital-entries/` CRUD | business_admin | `id,date,type,amount,note,created_at` |
 | `/seasonal-discounts/` CRUD | manager+ | `id,name,scope,target_id,discount_percentage,start_date,end_date,is_active,created_at` |
@@ -915,12 +929,12 @@ Create auto-adds "Main Branch".
 | `/reports/sales/` | `from,to,branch,group_by=day\|month` | `[{date,invoice_count,subtotal,discount,tax,total,profit}]` |
 | `/reports/cash/` | — | `{"<account_id>": "balance"}` |
 | `/reports/profit/` = `/reports/profit-loss/` | `from,to` | `{gross_sales,discounts,revenue,cogs,gross_profit,interest_income,expenses,net_profit}` |
-| `/reports/balance-sheet/` | `as_of=YYYY-MM-DD` | `{as_of, assets{cash,inventory,receivables,total}, liabilities{supplier_payables,total}, equity{owner_capital,retained_earnings,total}, total_liabilities_and_equity, difference}` |
+| `/reports/balance-sheet/` | `as_of=YYYY-MM-DD` | `{as_of, assets{cash,inventory,receivables,cash_advances,total}, liabilities{supplier_payables,total}, equity{owner_capital,retained_earnings,total}, total_liabilities_and_equity, difference}` |
 | `/reports/cash-flow/` | `weeks=1..52 (13)` | `{from_date,to_date,weeks,opening_balance,buckets:[{week_start,inflows,outflows,net,cumulative}],total_inflows,total_outflows,closing_balance}` |
 | `/reports/tax/` | `from,to` | `{from_date,to_date,rate,invoice_count,gross_sales,discounts,taxable_sales,tax_collected,purchase_value,payable}` |
 | `/reports/stock/` | — | `[{id,code,name,stock_quantity,low_stock_threshold}]` |
 | `/dashboard/` | — | `{today_sales,month_sales,outstanding,low_stock_count,expense_month}` |
-| `/dashboard/summary/` | — | `{today_sales,low_stock_count,low_stock_items[{id,code,name,stock_quantity}],top_item,due_installments_count,due_installments_list[{id,customer_name,invoice_no,due_amount,due_date}] (≤8),open_sales,stock_cost_value,stock_selling_value}` — stock values are Σ remaining FIFO-lot qty × lot unit cost / × item selling price |
+| `/dashboard/summary/` | — | `{today_sales,low_stock_count,low_stock_items[{id,code,name,stock_quantity}],top_item,due_installments_count,due_installments_list[{id,customer_name,invoice_no,due_amount,due_date}] (≤8),open_sales,stock_cost_value,stock_selling_value,cash_advances_pending}` — stock values are Σ remaining FIFO-lot qty × lot unit cost / × item selling price; cash_advances_pending = Σ advances − Σ refills |
 | `/dashboard/branch-sales/` | `start,end` | `[{branch,total}]` (non-zero, desc) |
 | `/dashboard/employee-sales/` | `start,end` | manager+. `[{user_id,username,full_name,role,sales_count,installment_count,total}]`, by `Sale.created_by` (the logged-in user); active users incl. zero, plus inactive sellers; cancelled excluded; total desc. `GET /sales/?created_by=` lists one seller's sales |
 
@@ -936,8 +950,8 @@ All report numbers exclude other businesses. "Valid sales" = status OPEN or CLOS
 | Report | Definition (as implemented) |
 |---|---|
 | Sales by period | group valid sales by local day/month of `created_at`: count, Σsubtotal, Σdiscount_amount, Σtax_amount, Σtotal_cost; profit = (Σsubtotal − Σdiscount_amount) − Σ(fifo_cost×qty) (tax excluded). |
-| Profit & loss | valid sales in period: gross_sales = Σsubtotal; discounts = Σdiscount_amount; revenue = gross_sales − discounts; cogs = Σ(fifo_cost × qty); gross_profit = revenue − cogs; interest_income = Σ installment interest_charged of those sales; expenses = Σ Expense.amount by `expense_date`; net_profit = gross_profit + interest_income − expenses. |
-| Balance sheet | assets: cash = Σ current account balances (not as-of); inventory = Σ(quantity_remaining × unit_cost) of lots created ≤ as_of (current remaining qty); receivables = Σ remaining_cost of OPEN sales. liabilities: supplier payables (§5.10) as of date. equity: capital = Σ OWNER_IN − Σ OWNER_OUT (≤ as_of); retained = (revenue + interest) − cogs (valid sales ≤ as_of) − expenses (expense_date ≤ as_of). Cash and inventory use current balances (not true as-of values). `difference = assets − liabilities − equity` is shown, not forced to 0. |
+| Profit & loss | valid sales in period: gross_sales = Σsubtotal; discounts = Σdiscount_amount; revenue = gross_sales − discounts; cogs = Σ(fifo_cost × qty); gross_profit = revenue − cogs; interest_income = Σ installment interest_charged of those sales; expenses = Σ Expense.amount by `expense_date`, cash advances excluded; net_profit = gross_profit + interest_income − expenses. |
+| Balance sheet | assets: cash = Σ current account balances (not as-of); inventory = Σ(quantity_remaining × unit_cost) of lots created ≤ as_of (current remaining qty); receivables = Σ remaining_cost of OPEN sales; cash_advances = Σ advances (expense_date ≤ as_of) − Σ their refills (refill_date ≤ as_of). liabilities: supplier payables (§5.10) as of date. equity: capital = Σ OWNER_IN − Σ OWNER_OUT (≤ as_of); retained = (revenue + interest) − cogs (valid sales ≤ as_of) − expenses (expense_date ≤ as_of, cash advances excluded). Cash and inventory use current balances (not true as-of values). `difference = assets − liabilities − equity` is shown, not forced to 0. |
 | Cash-flow forecast | weekly buckets from today; inflows = outstanding (amount + interest − paid) of non-cancelled sales' installments due in the bucket; outflows = each active recurring expense projected forward by `interval_days`; opening = Σ cash balances; cumulative running net. |
 | VAT | valid sales in period: gross = Σsubtotal, discounts, taxable = gross − discounts, tax_collected = Σtax_amount, payable = tax_collected; purchase_value (received lines, context only). |
 | Low stock | active items with `stock_quantity <= low_stock_threshold`, ascending stock. |
@@ -971,7 +985,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | Route | Roles | Screen / behaviour | APIs |
 |---|---|---|---|
 | `/login` | public | username/password; redirects to role landing | auth |
-| `/dashboard` | DASHBOARD_VIEWERS | stat cards, stock value (cost / selling), low stock, due installments, branch sales chart, sales by employee (today / this month / last 30 days; row opens that seller's sales) | dashboard/summary, branch-sales, employee-sales |
+| `/dashboard` | DASHBOARD_VIEWERS | stat cards, stock value (cost / selling), cash advances to refill (links to `/expenses?refill_status=pending`), low stock, due installments, branch sales chart, sales by employee (today / this month / last 30 days; row opens that seller's sales) | dashboard/summary, branch-sales, employee-sales |
 | `/sales/new` | STAFF | POS: branch select, customer select (walk-in default), item search (shows per-branch stock + seasonal % off), cart, spot discount, tax (pre-filled from `business_tax_rate`), single vs installment (down payment, count, frequency, interval), cash account | branches, customers, cash-accounts, items, sales.create |
 | `/sales` | STAFF | sales list with guarantors column; search, status, branch and customer filters | sales.list, customers.list |
 | `/sales/:id` | STAFF | sale detail, customer and guarantor cards with blacklist (manager+), installments table, pay installment, cancel (manager+), **print / PDF bill** | sales.get/pay/cancel, cash-accounts |
@@ -990,7 +1004,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/stock/lots` | ADMIN_MANAGER | FIFO lot registry | stock-lots |
 | `/stock/movements` | ADMIN_MANAGER | movement audit trail | stock-movements |
 | `/suppliers` | ADMIN_MANAGER | supplier CRUD | suppliers |
-| `/expenses` | ADMIN_MANAGER | expense CRUD | expenses, expense-categories (read), cash-accounts, branches |
+| `/expenses` | ADMIN_MANAGER | expense CRUD; refill column + **Refill** button/modal for cash advances (partial allowed, past refills listed); refill-status filter (`?refill_status=pending` preselects it, used by the dashboard card) | expenses, expense-categories (read), cash-accounts, branches |
 | `/expenses/recurring` | ADMIN_MANAGER | recurring expense CRUD | recurring-expenses |
 | `/promotions` | ADMIN_MANAGER | seasonal discount CRUD (scope ALL/CATEGORY/BRAND/ITEM) | seasonal-discounts |
 | `/reports` | ADMIN_MANAGER | tabs: P&L, balance sheet, cash-flow, VAT | reports.* |

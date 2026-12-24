@@ -133,7 +133,11 @@ export default function ExpenseCategoriesPage() {
       key: 'actions',
       header: '',
       align: 'right',
-      render: (row) => (
+      render: (row) => row.is_refill ? (
+        <span className="badge bg-slate-100 text-slate-600" title="Built-in: cash advances that are put back">
+          Built-in
+        </span>
+      ) : (
         <div className="flex items-center justify-end gap-2">
           <button type="button" className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => openEdit(row)}>
             Edit

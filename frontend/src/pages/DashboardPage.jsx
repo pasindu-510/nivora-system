@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   Bar,
   BarChart,
@@ -96,6 +97,7 @@ function normalizeSummary(raw) {
     openSales: firstDefined(raw.open_sales, raw.open_sales_count, raw.receivables),
     stockCostValue: raw.stock_cost_value,
     stockSellingValue: raw.stock_selling_value,
+    cashAdvancesPending: raw.cash_advances_pending,
   };
 }
 
@@ -245,8 +247,8 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* Stock value row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {/* Stock value + cash advances row */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           label="Stock value (cost)"
           value={summary.stockCostValue ?? '—'}
@@ -265,6 +267,21 @@ export default function DashboardPage() {
           icon={IconTag}
           hint={stockMarginHint(summary)}
         />
+        <Link
+          to="/expenses?refill_status=pending"
+          className="block rounded-card focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          aria-label="Open cash advances still to be refilled"
+        >
+          <StatCard
+            label="Cash advances to refill"
+            value={summary.cashAdvancesPending ?? '—'}
+            currency
+            tone={Number(summary.cashAdvancesPending) > 0 ? 'warning' : 'neutral'}
+            loading={loading}
+            icon={IconCurrency}
+            hint="Taken from drawers, not yet put back"
+          />
+        </Link>
       </div>
 
       {/* Chart + side column */}

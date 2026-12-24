@@ -37,6 +37,7 @@ from .models import (
     Customer,
     Expense,
     ExpenseCategory,
+    ExpenseRefill,
     Installment,
     Item,
     LotAllocation,
@@ -400,7 +401,10 @@ class CashAccountSerializer(TenantModelSerializer):
 class ExpenseCategorySerializer(TenantModelSerializer):
     class Meta:
         model = ExpenseCategory
-        fields = ['id', 'name', 'is_active']
+        fields = ['id', 'name', 'is_active', 'is_refill']
+        read_only_fields = ['is_refill']
+
+    is_refill = serializers.BooleanField(read_only=True)
 
 
 class StockLotSerializer(TenantModelSerializer):
@@ -1013,9 +1017,42 @@ class StockInEditSerializer(serializers.Serializer):
 
 # ── Expenses / bookkeeping (spec 6) ─────────────────────────────────────────
 
+class ExpenseRefillSerializer(serializers.ModelSerializer):
+    recorded_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ExpenseRefill
+        fields = [
+            'id', 'amount', 'refill_date', 'cash_account', 'recorded_by',
+            'recorded_by_name', 'note', 'created_at',
+        ]
+        read_only_fields = fields
+
+    def get_recorded_by_name(self, obj):
+        user = obj.recorded_by
+        if user is None:
+            return ''
+        return user.get_full_name() or user.username
+
+
+class ExpenseRefillCreateSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal('0.01')
+    )
+    refill_date = serializers.DateField(required=False, allow_null=True)
+    note = serializers.CharField(required=False, allow_blank=True, default='')
+
+
 class ExpenseSerializer(TenantModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
     branch_name = serializers.CharField(source='branch.name', read_only=True, default='')
+    # Cash advance (refill) fields; for other expenses is_refill is false,
+    # the amounts are 0 and refill_status is null.
+    is_refill = serializers.BooleanField(read_only=True)
+    refilled_amount = serializers.SerializerMethodField()
+    refill_pending = serializers.SerializerMethodField()
+    refill_status = serializers.SerializerMethodField()
+    refills = ExpenseRefillSerializer(many=True, read_only=True)
 
     class Meta:
         model = Expense
@@ -1023,9 +1060,65 @@ class ExpenseSerializer(TenantModelSerializer):
             'id', 'branch', 'branch_name', 'category', 'category_name',
             'description', 'amount', 'expense_date', 'cash_account',
             'paid_by', 'note', 'created_at',
+            'is_refill', 'refilled_amount', 'refill_pending', 'refill_status',
+            'refills',
         ]
         read_only_fields = ['paid_by']
         extra_kwargs = {'amount': {'min_value': Decimal('0.01')}}
+
+    def _refilled(self, obj):
+        if not obj.is_refill:
+            return Decimal(0)
+        # The list view prefetches refills; sum in Python to avoid a query.
+        return sum((r.amount for r in obj.refills.all()), Decimal(0))
+
+    def get_refilled_amount(self, obj):
+        return f'{self._refilled(obj):.2f}'
+
+    def get_refill_pending(self, obj):
+        if not obj.is_refill:
+            return '0.00'
+        return f'{obj.amount - self._refilled(obj):.2f}'
+
+    def get_refill_status(self, obj):
+        if not obj.is_refill:
+            return None
+        refilled = self._refilled(obj)
+        if refilled <= 0:
+            return 'PENDING'
+        if refilled < obj.amount:
+            return 'PARTIAL'
+        return 'REFILLED'
+
+    def validate(self, attrs):
+        """Keep an advance's refills valid when the advance is edited."""
+        attrs = super().validate(attrs)
+        instance = self.instance
+        if instance is None or not instance.is_refill:
+            return attrs
+        refilled = services.refilled_amount(instance)
+        if refilled <= 0:
+            return attrs
+        category = attrs.get('category', instance.category)
+        if not category.is_refill:
+            raise serializers.ValidationError({
+                'category': 'This cash advance has refills recorded, so its '
+                            'category cannot be changed.',
+            })
+        # Refills went back into this account; moving the advance would
+        # leave both drawers wrong.
+        if 'cash_account' in attrs and attrs['cash_account'] != instance.cash_account:
+            raise serializers.ValidationError({
+                'cash_account': 'This cash advance has refills recorded, so its '
+                                'cash account cannot be changed.',
+            })
+        amount = attrs.get('amount', instance.amount)
+        if amount < refilled:
+            raise serializers.ValidationError({
+                'amount': f'{refilled:.2f} has already been refilled; the '
+                          'amount cannot be less than that.',
+            })
+        return attrs
 
 
 class ExpenseCreateSerializer(serializers.Serializer):

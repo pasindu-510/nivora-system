@@ -225,6 +225,11 @@ function BalanceSheetPanel({ data, loading, error, retry, asOf }) {
           <LineRow label="Cash" value={assets.cash} />
           <LineRow label="Inventory" value={assets.inventory} hint="Remaining FIFO lot value" />
           <LineRow label="Customer receivables" value={assets.receivables} hint="Open invoices" />
+          <LineRow
+            label="Cash advances"
+            value={assets.cash_advances ?? 0}
+            hint="Taken from drawers, still to be refilled"
+          />
           <LineRow label="Total assets" value={assets.total} strong />
         </PanelCard>
 

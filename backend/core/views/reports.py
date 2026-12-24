@@ -37,7 +37,7 @@ from ..models import (
     User,
 )
 from ..permissions import IsCashierOrAbove, IsManagerOrAbove
-from ..services import account_balances
+from ..services import account_balances, cost_expenses, pending_cash_advances
 
 
 def _queryset_period(queryset, from_date, to_date):
@@ -131,7 +131,8 @@ class ProfitReportView(APIView):
         )
         totals = _sales_totals(sales_qs)
 
-        expenses = Expense.objects.filter(business=business)
+        # Cash advances are not a cost: the money is coming back.
+        expenses = cost_expenses(Expense.objects.filter(business=business))
         if from_date:
             expenses = expenses.filter(expense_date__gte=from_date)
         if to_date:
@@ -279,7 +280,9 @@ class BalanceSheetReportView(APIView):
                 total=Sum('remaining_cost')
             )['total'] or Decimal(0)
         )
-        total_assets = cash + inventory + receivables
+        # Cash taken from a drawer that is still to be put back.
+        cash_advances = pending_cash_advances(business, as_of=as_of)
+        total_assets = cash + inventory + receivables + cash_advances
 
         # ── Liabilities ────────────────────────────────────────────────────
         payables = _supplier_payables(business, as_of=as_of)
@@ -308,9 +311,9 @@ class BalanceSheetReportView(APIView):
         revenue = totals['revenue'] + totals['interest']
         cogs = totals['cogs']
         expenses = (
-            Expense.objects.filter(
+            cost_expenses(Expense.objects.filter(
                 business=business, expense_date__lte=as_of
-            ).aggregate(total=Sum('amount'))['total'] or Decimal(0)
+            )).aggregate(total=Sum('amount'))['total'] or Decimal(0)
         )
         retained_earnings = revenue - cogs - expenses
         total_equity = capital + retained_earnings
@@ -322,6 +325,7 @@ class BalanceSheetReportView(APIView):
                     cash=round(cash, 2),
                     inventory=round(inventory, 2),
                     receivables=round(receivables, 2),
+                    cash_advances=round(cash_advances, 2),
                     total=round(total_assets, 2),
                 ),
                 liabilities=OrderedDict(
@@ -544,9 +548,9 @@ class DashboardView(APIView):
             stock_quantity__lte=F('low_stock_threshold'),
         ).count()
         expense_month = (
-            Expense.objects.filter(
+            cost_expenses(Expense.objects.filter(
                 business=business, expense_date__gte=month_start,
-            ).aggregate(total=Sum('amount'))['total'] or Decimal(0)
+            )).aggregate(total=Sum('amount'))['total'] or Decimal(0)
         )
 
         return Response(
@@ -573,6 +577,7 @@ class DashboardSummaryView(APIView):
     - open_sales: Decimal rounded 2
     - stock_cost_value: Σ remaining lot qty × lot unit cost, rounded 2
     - stock_selling_value: Σ remaining lot qty × item selling price, rounded 2
+    - cash_advances_pending: Σ cash advance − refilled so far, rounded 2
     """
 
     permission_classes = [IsManagerOrAbove]
@@ -680,6 +685,7 @@ class DashboardSummaryView(APIView):
                 open_sales=round(open_sales, 2),
                 stock_cost_value=round(stock_cost_value, 2),
                 stock_selling_value=round(stock_selling_value, 2),
+                cash_advances_pending=round(pending_cash_advances(business), 2),
             )
         )
 

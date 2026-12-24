@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import {
   branchesApi,
   cashAccountsApi,
@@ -30,6 +31,13 @@ const EMPTY_FORM = {
   expense_date: today,
   cash_account: '',
   note: '',
+};
+
+/** Badge for a cash advance's refill progress. */
+const REFILL_BADGES = {
+  PENDING: { label: 'Pending refill', className: 'bg-amber-50 text-amber-700' },
+  PARTIAL: { label: 'Part refilled', className: 'bg-sky-50 text-sky-700' },
+  REFILLED: { label: 'Refilled', className: 'bg-emerald-50 text-emerald-700' },
 };
 
 /** Client-side validation before hitting the API. */
@@ -72,6 +80,16 @@ export default function ExpensesPage() {
   const [branchFilter, setBranchFilter] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  // The dashboard's cash-advance card links here with ?refill_status=pending.
+  const [searchParams] = useSearchParams();
+  const [refillFilter, setRefillFilter] = useState(() => {
+    const value = searchParams.get('refill_status');
+    return value === 'pending' || value === 'refilled' ? value : '';
+  });
+  const [refillTarget, setRefillTarget] = useState(null);
+  const [refillForm, setRefillForm] = useState({ amount: '', refill_date: today, note: '' });
+  const [refillErrors, setRefillErrors] = useState({});
+  const [refillBanner, setRefillBanner] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -111,6 +129,7 @@ export default function ExpensesPage() {
     branch: branchFilter || undefined,
     cash_account: accountFilter || undefined,
     expense_date: dateFilter || undefined,
+    refill_status: refillFilter || undefined,
   };
 
   const listQuery = useQuery({
@@ -127,10 +146,53 @@ export default function ExpensesPage() {
   const deleteMutation = useApiMutation(({ id }) => expensesApi.remove(id), {
     invalidates: [qk.finance.root],
   });
+  const refillMutation = useApiMutation(({ id, data }) => expensesApi.refill(id, data), {
+    invalidates: [qk.finance.root, ['dashboard'], ['reports']],
+  });
 
   const rows = (listQuery.data && listQuery.data.results) || [];
   const count = listQuery.data ? listQuery.data.count : rows.length;
-  const hasFilter = Boolean(categoryFilter || branchFilter || accountFilter || dateFilter);
+  const hasFilter = Boolean(
+    categoryFilter || branchFilter || accountFilter || dateFilter || refillFilter
+  );
+  const selectedCategory = categories.find(
+    (category) => String(category.id) === String(form.category)
+  );
+
+  function openRefill(row) {
+    setRefillForm({ amount: String(row.refill_pending ?? ''), refill_date: today, note: '' });
+    setRefillErrors({});
+    setRefillBanner(null);
+    setRefillTarget(row);
+  }
+
+  async function handleRefillSubmit(event) {
+    event.preventDefault();
+    const amount = Number(refillForm.amount);
+    const clientErrors = {};
+    if (!refillForm.amount || !Number.isFinite(amount) || amount <= 0)
+      clientErrors.amount = 'Enter an amount greater than zero.';
+    else if (amount > Number(refillTarget.refill_pending))
+      clientErrors.amount = `Only ${formatLKR(refillTarget.refill_pending)} is still to be refilled.`;
+    setRefillErrors(clientErrors);
+    setRefillBanner(null);
+    if (Object.keys(clientErrors).length) return;
+    try {
+      await refillMutation.mutateAsync({
+        id: refillTarget.id,
+        data: {
+          amount: String(refillForm.amount).trim(),
+          refill_date: refillForm.refill_date || undefined,
+          note: refillForm.note.trim(),
+        },
+      });
+      setRefillTarget(null);
+    } catch (error) {
+      const parsed = parseServerError(error);
+      setRefillErrors(parsed.fields);
+      setRefillBanner(parsed.banner);
+    }
+  }
 
   const setField = (key) => (event) => {
     setForm((prev) => ({ ...prev, [key]: event.target.value }));
@@ -141,6 +203,7 @@ export default function ExpensesPage() {
     setBranchFilter('');
     setAccountFilter('');
     setDateFilter('');
+    setRefillFilter('');
   }
 
   function openCreate() {
@@ -255,6 +318,24 @@ export default function ExpensesPage() {
       render: (row) => formatLKR(row.amount),
     },
     {
+      key: 'refill_status',
+      header: 'Refill',
+      render: (row) => {
+        const badge = REFILL_BADGES[row.refill_status];
+        if (!badge) return <span className="text-slate-400">—</span>;
+        return (
+          <div className="flex flex-col items-start gap-0.5">
+            <span className={`badge ${badge.className}`}>{badge.label}</span>
+            {row.refill_status !== 'REFILLED' ? (
+              <span className="text-xs text-slate-500">
+                {formatLKR(row.refill_pending)} to refill
+              </span>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
       key: 'note',
       header: 'Note',
       render: (row) => (
@@ -272,6 +353,17 @@ export default function ExpensesPage() {
           className="flex items-center justify-end gap-2"
           onClick={(event) => event.stopPropagation()}
         >
+          {row.is_refill && row.refill_status !== 'REFILLED' ? (
+            <button
+              type="button"
+              className="btn-primary px-2.5 py-1.5 text-xs"
+              aria-label={`Refill cash advance ${row.description}`}
+              title="Record cash put back"
+              onClick={() => openRefill(row)}
+            >
+              Refill
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn-secondary px-2 py-1.5"
@@ -418,6 +510,16 @@ export default function ExpensesPage() {
           aria-label="Filter by expense date — exact day match"
           title="Exact day — matches this date only"
         />
+        <select
+          className="input w-full sm:max-w-[14rem]"
+          value={refillFilter}
+          onChange={(event) => setRefillFilter(event.target.value)}
+          aria-label="Filter cash advances by refill status"
+        >
+          <option value="">All expenses</option>
+          <option value="pending">Cash advances to refill</option>
+          <option value="refilled">Cash advances refilled</option>
+        </select>
         {hasFilter ? (
           <button type="button" className="btn-secondary" onClick={clearFilters}>
             Clear filters
@@ -488,7 +590,9 @@ export default function ExpensesPage() {
               required
               error={errors.category}
               hint={
-                categoryQuery.isSuccess && categories.length === 0
+                selectedCategory?.is_refill
+                  ? 'Cash taken from the drawer that will be put back. Not counted as a cost — press Refill when it comes back.'
+                  : categoryQuery.isSuccess && categories.length === 0
                   ? 'No categories yet — create them under Finance → Expense Categories.'
                   : undefined
               }
@@ -589,6 +693,121 @@ export default function ExpensesPage() {
             </div>
           </div>
         </form>
+      </Modal>
+
+      {/* Refill a cash advance — partial amounts allowed */}
+      <Modal
+        open={Boolean(refillTarget)}
+        onClose={() => setRefillTarget(null)}
+        title="Refill cash advance"
+        description={
+          refillTarget
+            ? `“${refillTarget.description}” — the amount goes back into the cash account it was taken from.`
+            : ''
+        }
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setRefillTarget(null)}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="refill-form"
+              className="btn-primary"
+              disabled={refillMutation.isPending}
+            >
+              {refillMutation.isPending ? 'Saving...' : 'Record refill'}
+            </button>
+          </>
+        }
+      >
+        {refillTarget ? (
+          <>
+            <dl className="mb-4 grid grid-cols-3 gap-3 rounded-control bg-slate-50 p-3 text-sm">
+              <div>
+                <dt className="text-xs text-slate-500">Taken</dt>
+                <dd className="font-semibold text-slate-900">{formatLKR(refillTarget.amount)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Refilled</dt>
+                <dd className="font-semibold text-slate-900">
+                  {formatLKR(refillTarget.refilled_amount)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Still to refill</dt>
+                <dd className="font-semibold text-amber-700">
+                  {formatLKR(refillTarget.refill_pending)}
+                </dd>
+              </div>
+            </dl>
+            {refillTarget.refills && refillTarget.refills.length ? (
+              <ul className="mb-4 divide-y divide-slate-100 text-sm">
+                {refillTarget.refills.map((refill) => (
+                  <li key={refill.id} className="flex items-center justify-between gap-3 py-1.5">
+                    <span className="text-slate-600">
+                      {formatDate(refill.refill_date)}
+                      {refill.recorded_by_name ? ` · ${refill.recorded_by_name}` : ''}
+                      {refill.note ? ` · ${refill.note}` : ''}
+                    </span>
+                    <span className="font-semibold text-slate-900">{formatLKR(refill.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {refillBanner ? (
+              <div
+                className="mb-4 rounded-control border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm font-medium text-rose-700"
+                role="alert"
+              >
+                {refillBanner}
+              </div>
+            ) : null}
+            <form id="refill-form" onSubmit={handleRefillSubmit} noValidate>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <FormField
+                  label="Amount put back"
+                  required
+                  error={refillErrors.amount}
+                  hint="LKR — less than the full amount is fine"
+                >
+                  <input
+                    className="input"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={refillForm.amount}
+                    onChange={(event) =>
+                      setRefillForm((prev) => ({ ...prev, amount: event.target.value }))
+                    }
+                  />
+                </FormField>
+                <FormField label="Date" error={refillErrors.refill_date} hint="Defaults to today">
+                  <input
+                    className="input"
+                    type="date"
+                    value={refillForm.refill_date}
+                    onChange={(event) =>
+                      setRefillForm((prev) => ({ ...prev, refill_date: event.target.value }))
+                    }
+                  />
+                </FormField>
+                <div className="sm:col-span-2">
+                  <FormField label="Note" error={refillErrors.note}>
+                    <input
+                      className="input"
+                      value={refillForm.note}
+                      onChange={(event) =>
+                        setRefillForm((prev) => ({ ...prev, note: event.target.value }))
+                      }
+                      placeholder="Optional, e.g. returned by Nimal"
+                    />
+                  </FormField>
+                </div>
+              </div>
+            </form>
+          </>
+        ) : null}
       </Modal>
 
       {/* Delete confirm — plain confirm, no dependency protection on this backend */}

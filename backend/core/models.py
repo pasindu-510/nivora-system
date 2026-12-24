@@ -588,14 +588,36 @@ class CashAccount(BusinessModel):
 
 
 class ExpenseCategory(BusinessModel):
+    #: ``system_key`` of the built-in category for cash taken from a drawer
+    #: that is to be put back ("refilled"). Not a cost: see Expense.is_refill.
+    REFILL = 'REFILL'
+    REFILL_NAME = 'Cash Advance (Refill)'
+    SYSTEM_KEY_CHOICES = ((REFILL, 'Cash advance (refill)'),)
+
     name = models.CharField(max_length=200)
     is_active = models.BooleanField(default=True)
+    # NULL for categories people create; set only on built-in ones. Unique
+    # per business (MySQL allows many NULLs in a unique index).
+    system_key = models.CharField(
+        max_length=20, choices=SYSTEM_KEY_CHOICES, null=True, blank=True,
+        editable=False,
+    )
 
     class Meta:
         verbose_name_plural = 'Expense categories'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['business', 'system_key'],
+                name='uniq_expense_category_system_key_per_business',
+            ),
+        ]
 
     def __str__(self):
         return self.name
+
+    @property
+    def is_refill(self):
+        return self.system_key == self.REFILL
 
 
 class Expense(BusinessModel):
@@ -623,6 +645,37 @@ class Expense(BusinessModel):
 
     def __str__(self):
         return self.description
+
+    @property
+    def is_refill(self):
+        """Cash advance to be put back: leaves the drawer but is not a cost."""
+        return self.category.is_refill
+
+
+class ExpenseRefill(BusinessModel):
+    """Cash put back against a cash advance (an Expense in the refill
+    category). An advance can be refilled in several parts; together they
+    never exceed its amount. The money goes back into ``cash_account``."""
+
+    expense = models.ForeignKey(
+        Expense, on_delete=models.CASCADE, related_name='refills'
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    refill_date = models.DateField()
+    cash_account = models.ForeignKey(
+        CashAccount, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='expense_refills',
+    )
+    recorded_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['refill_date', 'id']
+
+    def __str__(self):
+        return f'Refill {self.amount} of {self.expense}'
 
 
 class SupplierPayment(BusinessModel):

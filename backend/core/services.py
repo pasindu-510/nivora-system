@@ -28,6 +28,8 @@ from .models import (
     ActivityLog,
     CashAccount,
     Expense,
+    ExpenseCategory,
+    ExpenseRefill,
     Installment,
     Item,
     LotAllocation,
@@ -716,6 +718,72 @@ def record_expense(*, business, branch, category, description, amount,
     )
 
 
+# ── Cash advances that are refilled ─────────────────────────────────────────
+
+def refill_category(business):
+    """The business's built-in "Cash Advance (Refill)" category, created on
+    first use (so new and existing businesses both have it)."""
+    category, _ = ExpenseCategory.objects.get_or_create(
+        business=business, system_key=ExpenseCategory.REFILL,
+        defaults={'name': ExpenseCategory.REFILL_NAME},
+    )
+    return category
+
+
+def cost_expenses(queryset):
+    """Expenses that are a real cost: cash advances are left out, because
+    the money is coming back (it is not spent)."""
+    return queryset.exclude(category__system_key=ExpenseCategory.REFILL)
+
+
+def refilled_amount(expense):
+    return expense.refills.aggregate(total=Sum('amount'))['total'] or Decimal(0)
+
+
+@transaction.atomic
+def record_expense_refill(*, expense, amount, refill_date=None, note='',
+                          recorded_by=None):
+    """Put cash back against a cash advance; partial refills are allowed.
+
+    Raises ``ValueError`` when the expense is not a cash advance or the
+    amount is more than what is still to be refilled.
+    """
+    # Lock the advance so two refills at once cannot overshoot it.
+    expense = Expense.objects.select_for_update().select_related(
+        'category'
+    ).get(pk=expense.pk)
+    if not expense.is_refill:
+        raise ValueError('Only a cash advance (refill) expense can be refilled.')
+    amount = Decimal(amount)
+    if amount <= 0:
+        raise ValueError('Refill amount must be more than zero.')
+    pending = expense.amount - refilled_amount(expense)
+    if amount > pending:
+        raise ValueError(f'Only {pending:.2f} is still to be refilled.')
+    refill_date = check_entry_date(expense.business, refill_date) or timezone.localdate()
+    if refill_date < expense.expense_date:
+        raise ValueError('The refill date cannot be before the advance date.')
+    return ExpenseRefill.objects.create(
+        business=expense.business, expense=expense, amount=amount,
+        refill_date=refill_date,
+        cash_account=expense.cash_account, recorded_by=recorded_by, note=note,
+    )
+
+
+def pending_cash_advances(business, as_of=None):
+    """Σ (advance − refilled) over cash advances, optionally as of a date."""
+    advances = Expense.objects.filter(
+        business=business, category__system_key=ExpenseCategory.REFILL,
+    )
+    refills = ExpenseRefill.objects.filter(business=business)
+    if as_of is not None:
+        advances = advances.filter(expense_date__lte=as_of)
+        refills = refills.filter(refill_date__lte=as_of, expense__in=advances)
+    out = advances.aggregate(total=Sum('amount'))['total'] or Decimal(0)
+    back = refills.aggregate(total=Sum('amount'))['total'] or Decimal(0)
+    return out - back
+
+
 # ── Seasonal discounts (spec 4.5) ───────────────────────────────────────────
 
 def active_discount_rows(business, on_date=None):
@@ -772,7 +840,8 @@ def apply_seasonal_discount(business, item, unit_price, rows=None):
 def account_balances(business):
     """Return each active cash account's current balance.
 
-    balance = opening + sale payments in − expenses out − supplier payments out.
+    balance = opening + sale payments in + cash-advance refills in
+              − expenses out − supplier payments out.
     """
     accounts = list(CashAccount.objects.filter(business=business, is_active=True))
     ids = [acct.id for acct in accounts]
@@ -787,6 +856,7 @@ def account_balances(business):
         return {row['cash_account_id']: row['total'] or Decimal(0) for row in rows}
 
     inflow = _totals(Payment.objects.filter(business=business))
+    refills_in = _totals(ExpenseRefill.objects.filter(business=business))
     outflow = _totals(Expense.objects.filter(business=business))
     supplier_out = _totals(SupplierPayment.objects.all())
 
@@ -795,6 +865,7 @@ def account_balances(business):
         balance_map[acct.id] = (
             Decimal(acct.opening_balance)
             + inflow.get(acct.id, Decimal(0))
+            + refills_in.get(acct.id, Decimal(0))
             - outflow.get(acct.id, Decimal(0))
             - supplier_out.get(acct.id, Decimal(0))
         ).quantize(Decimal('0.01'))

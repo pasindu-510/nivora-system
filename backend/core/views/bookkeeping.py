@@ -1,10 +1,16 @@
 """Bookkeeping endpoints: cash accounts, expenses, capital (spec 6.7-6.8)."""
+from decimal import Decimal
+
+from django.db.models import DecimalField, F, Sum, Value
+from django.db.models.functions import Coalesce
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .. import services
 from ..activity import describe_changes, log_activity, snapshot
 from ..models import (
     ActivityLog,
@@ -26,6 +32,7 @@ from ..serializers import (
     CashAccountSerializer,
     ExpenseCategorySerializer,
     ExpenseCreateSerializer,
+    ExpenseRefillCreateSerializer,
     ExpenseSerializer,
     RecurringExpenseSerializer,
     SupplierPaymentSerializer,
@@ -63,13 +70,40 @@ class ExpenseCategoryViewSet(TenantModelViewSet):
             return [IsBusinessAdmin()]
         return [IsManagerOrAbove()]
 
+    def list(self, request, *args, **kwargs):
+        # Every business has the built-in cash advance category.
+        tenant = self.get_tenant()
+        if tenant is not None:
+            services.refill_category(tenant)
+        return super().list(request, *args, **kwargs)
+
+    def _refuse_built_in(self):
+        if self.get_object().is_refill:
+            return Response(
+                {'detail': 'The built-in cash advance category cannot be '
+                           'changed or deleted.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return None
+
+    def update(self, request, *args, **kwargs):
+        return self._refuse_built_in() or super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        return self._refuse_built_in() or super().destroy(request, *args, **kwargs)
+
 
 class ExpenseViewSet(TenantModelViewSet):
-    """Expense recording/listing (manager+; cashier cannot record)."""
+    """Expense recording/listing (manager+; cashier cannot record).
+
+    ``?refill_status=pending`` lists cash advances not yet fully refilled,
+    ``?refill_status=refilled`` the fully refilled ones.
+    ``POST /expenses/{id}/refill/`` puts cash back against an advance.
+    """
 
     queryset = Expense.objects.select_related(
         'business', 'branch', 'category', 'cash_account', 'paid_by'
-    ).all()
+    ).prefetch_related('refills__recorded_by').all()
     permission_classes = [IsManagerOrAbove]
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
     filterset_fields = ['branch', 'category', 'expense_date', 'cash_account']
@@ -79,6 +113,47 @@ class ExpenseViewSet(TenantModelViewSet):
         if self.action in ('create',):
             return ExpenseCreateSerializer
         return ExpenseSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        refill_status = (self.request.query_params.get('refill_status') or '').lower()
+        if refill_status in ('pending', 'refilled'):
+            qs = qs.filter(
+                category__system_key=ExpenseCategory.REFILL
+            ).annotate(
+                refilled_total=Coalesce(
+                    Sum('refills__amount'), Value(Decimal(0)),
+                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                )
+            )
+            if refill_status == 'pending':
+                qs = qs.filter(refilled_total__lt=F('amount'))
+            else:
+                qs = qs.filter(refilled_total__gte=F('amount'))
+            # GROUP BY drops Meta.ordering's effect on pagination.
+            qs = qs.order_by('-expense_date', '-id')
+        return qs
+
+    @action(detail=True, methods=['post'])
+    def refill(self, request, pk=None):
+        expense = self.get_object()
+        ser = ExpenseRefillCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            services.record_expense_refill(
+                expense=expense,
+                amount=ser.validated_data['amount'],
+                refill_date=ser.validated_data.get('refill_date'),
+                note=ser.validated_data.get('note', ''),
+                recorded_by=request.user,
+            )
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        expense = self.get_queryset().get(pk=expense.pk)
+        return Response(
+            ExpenseSerializer(expense, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
     def create(self, request, *args, **kwargs):
         ser = ExpenseCreateSerializer(
