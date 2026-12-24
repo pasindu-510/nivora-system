@@ -1486,7 +1486,7 @@ class DashboardSummaryTests(APITestCase):
         expected_keys = {
             'today_sales', 'low_stock_count', 'low_stock_items',
             'top_item', 'due_installments_count', 'due_installments_list',
-            'open_sales',
+            'open_sales', 'stock_cost_value', 'stock_selling_value',
         }
         self.assertEqual(set(resp.data.keys()), expected_keys)
 
@@ -1511,6 +1511,23 @@ class DashboardSummaryTests(APITestCase):
 
         # open_sales present
         self.assertIn('open_sales', resp.data)
+
+    def test_dashboard_summary_stock_value(self):
+        # 3 + 20 units on hand at cost 50 / selling 100; sell 2 → 21 left.
+        record_sale(
+            business=self.biz, branch=self.branch,
+            created_by=self.cashier,
+            lines=[{'item': self.item, 'quantity': 2}],
+        )
+        # Another business's stock must not be counted.
+        other = _make_business('Other Co')
+        _make_item(other, 'OTH-001', '999.00', '9999.00', opening=10,
+                   branch=_make_branch(other, 'Other'))
+
+        self.client.force_authenticate(self.manager)
+        resp = self.client.get(reverse('dashboard-summary'))
+        self.assertEqual(Decimal(str(resp.data['stock_cost_value'])), Decimal('1050.00'))
+        self.assertEqual(Decimal(str(resp.data['stock_selling_value'])), Decimal('2100.00'))
 
     def test_dashboard_summary_not_404(self):
         self.client.force_authenticate(self.manager)

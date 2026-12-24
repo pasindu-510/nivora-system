@@ -920,7 +920,7 @@ Create auto-adds "Main Branch".
 | `/reports/tax/` | `from,to` | `{from_date,to_date,rate,invoice_count,gross_sales,discounts,taxable_sales,tax_collected,purchase_value,payable}` |
 | `/reports/stock/` | — | `[{id,code,name,stock_quantity,low_stock_threshold}]` |
 | `/dashboard/` | — | `{today_sales,month_sales,outstanding,low_stock_count,expense_month}` |
-| `/dashboard/summary/` | — | `{today_sales,low_stock_count,low_stock_items[{id,code,name,stock_quantity}],top_item,due_installments_count,due_installments_list[{id,customer_name,invoice_no,due_amount,due_date}] (≤8),open_sales}` |
+| `/dashboard/summary/` | — | `{today_sales,low_stock_count,low_stock_items[{id,code,name,stock_quantity}],top_item,due_installments_count,due_installments_list[{id,customer_name,invoice_no,due_amount,due_date}] (≤8),open_sales,stock_cost_value,stock_selling_value}` — stock values are Σ remaining FIFO-lot qty × lot unit cost / × item selling price |
 | `/dashboard/branch-sales/` | `start,end` | `[{branch,total}]` (non-zero, desc) |
 | `/dashboard/employee-sales/` | `start,end` | manager+. `[{user_id,username,full_name,role,sales_count,installment_count,total}]`, by `Sale.created_by` (the logged-in user); active users incl. zero, plus inactive sellers; cancelled excluded; total desc. `GET /sales/?created_by=` lists one seller's sales |
 
@@ -971,7 +971,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | Route | Roles | Screen / behaviour | APIs |
 |---|---|---|---|
 | `/login` | public | username/password; redirects to role landing | auth |
-| `/dashboard` | DASHBOARD_VIEWERS | stat cards, low stock, due installments, branch sales chart, sales by employee (today / this month / last 30 days; row opens that seller's sales) | dashboard/summary, branch-sales, employee-sales |
+| `/dashboard` | DASHBOARD_VIEWERS | stat cards, stock value (cost / selling), low stock, due installments, branch sales chart, sales by employee (today / this month / last 30 days; row opens that seller's sales) | dashboard/summary, branch-sales, employee-sales |
 | `/sales/new` | STAFF | POS: branch select, customer select (walk-in default), item search (shows per-branch stock + seasonal % off), cart, spot discount, tax (pre-filled from `business_tax_rate`), single vs installment (down payment, count, frequency, interval), cash account | branches, customers, cash-accounts, items, sales.create |
 | `/sales` | STAFF | sales list with guarantors column; search, status, branch and customer filters | sales.list, customers.list |
 | `/sales/:id` | STAFF | sale detail, customer and guarantor cards with blacklist (manager+), installments table, pay installment, cancel (manager+), **print / PDF bill** | sales.get/pay/cancel, cash-accounts |

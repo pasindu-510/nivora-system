@@ -571,6 +571,8 @@ class DashboardSummaryView(APIView):
     - due_installments_count: int
     - due_installments_list: list of OrderedDict {id, customer_name, invoice_no, due_amount, due_date} (max 8)
     - open_sales: Decimal rounded 2
+    - stock_cost_value: Σ remaining lot qty × lot unit cost, rounded 2
+    - stock_selling_value: Σ remaining lot qty × item selling price, rounded 2
     """
 
     permission_classes = [IsManagerOrAbove]
@@ -655,6 +657,18 @@ class DashboardSummaryView(APIView):
             ).aggregate(total=Sum('remaining_cost'))['total'] or Decimal(0)
         )
 
+        # Stock on hand, valued two ways over the remaining FIFO lots:
+        # at what it cost (same basis as balance-sheet inventory) and at
+        # each item's current selling price.
+        stock_value = StockLot.objects.filter(
+            business=business, quantity_remaining__gt=0,
+        ).aggregate(
+            cost=Sum(F('quantity_remaining') * F('unit_cost')),
+            selling=Sum(F('quantity_remaining') * F('item__selling_price')),
+        )
+        stock_cost_value = stock_value['cost'] or Decimal(0)
+        stock_selling_value = stock_value['selling'] or Decimal(0)
+
         return Response(
             OrderedDict(
                 today_sales=round(today_sales, 2),
@@ -664,6 +678,8 @@ class DashboardSummaryView(APIView):
                 due_installments_count=due_installments_count,
                 due_installments_list=due_installments_list,
                 open_sales=round(open_sales, 2),
+                stock_cost_value=round(stock_cost_value, 2),
+                stock_selling_value=round(stock_selling_value, 2),
             )
         )
 

@@ -40,6 +40,29 @@ const IconStar = (
   </svg>
 );
 
+const IconBox = (
+  <svg xmlns="http://www.w3.org/2000/svg" className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+  </svg>
+);
+const IconTag = (
+  <svg xmlns="http://www.w3.org/2000/svg" className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M6 6h.008v.008H6V6z" />
+  </svg>
+);
+
+/** "Potential profit LKR x" when both stock values are known. */
+function stockMarginHint(summary) {
+  const cost = Number(summary.stockCostValue);
+  const selling = Number(summary.stockSellingValue);
+  if (summary.stockCostValue == null || summary.stockSellingValue == null
+      || Number.isNaN(cost) || Number.isNaN(selling)) {
+    return 'At current selling prices';
+  }
+  return `Potential profit ${formatLKR(selling - cost)}`;
+}
+
 /* ------------------------------ date helpers ------------------------------ */
 function isoDay(date) {
   return toDateInputValue(date);
@@ -71,6 +94,8 @@ function normalizeSummary(raw) {
     lowStockItems: raw.low_stock_items || raw.low_stock_list || [],
     dueInstallmentsList: raw.due_installments_list || raw.upcoming_installments || [],
     openSales: firstDefined(raw.open_sales, raw.open_sales_count, raw.receivables),
+    stockCostValue: raw.stock_cost_value,
+    stockSellingValue: raw.stock_selling_value,
   };
 }
 
@@ -217,6 +242,28 @@ export default function DashboardPage() {
           loading={loading}
           icon={IconStar}
           hint="Best seller today"
+        />
+      </div>
+
+      {/* Stock value row */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <StatCard
+          label="Stock value (cost)"
+          value={summary.stockCostValue ?? '—'}
+          currency
+          tone="neutral"
+          loading={loading}
+          icon={IconBox}
+          hint="What the stock on hand cost to buy"
+        />
+        <StatCard
+          label="Stock value (selling)"
+          value={summary.stockSellingValue ?? '—'}
+          currency
+          tone="positive"
+          loading={loading}
+          icon={IconTag}
+          hint={stockMarginHint(summary)}
         />
       </div>
 
