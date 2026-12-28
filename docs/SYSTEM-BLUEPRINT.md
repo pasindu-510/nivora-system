@@ -154,7 +154,7 @@ Legend: ✅ allowed, R read-only, — denied (403).
 | items list/detail | R (no `cost_price`) | ✅ | ✅ | — |
 | item create/update/delete, stock adjust, stock-ins (create, history) | — | ✅ | ✅ | — |
 | stock-ins edit/delete | — | — | ✅ | — |
-| back-dating (stock in, sale, installment payment; §5.14) | — | ✅ | ✅ | sets the limit |
+| back-dating (stock in, sale, installment payment, cash count; §5.14) | — | ✅ | ✅ | sets the limit |
 | customers (+history) | ✅ | ✅ | ✅ | — |
 | sales list/detail/create | ✅ (no `fifo_cost`) | ✅ | ✅ | — |
 | pay installment | ✅ | ✅ | ✅ | — |
@@ -164,6 +164,8 @@ Legend: ✅ allowed, R read-only, — denied (403).
 | suppliers, purchases, supplier-payments, ledger | — | ✅ | ✅ | — |
 | stock-lots, stock-movements | — | ✅ | ✅ | — |
 | cash-accounts | R | R | ✅ | — |
+| cash-counts (own count: save) | ✅ today only | ✅ | ✅ | — |
+| cash-counts (read) | own only | ✅ | ✅ | — |
 | expense-categories | — | R | ✅ | — |
 | expenses, recurring-expenses | — | ✅ | ✅ | — |
 | capital-entries | — | — | ✅ | — |
@@ -298,8 +300,8 @@ FIFO order: `received_at ASC, id ASC`.
 
 **ActivityLog (T)** — audit trail: `user FK null`, `username`, `role`, `action` (EDIT, DELETE,
 CANCEL), `record_type` (SALE, PRODUCT, CATEGORY, BRAND, CUSTOMER, SUPPLIER, PURCHASE,
-SUPPLIER_PAYMENT, EXPENSE, RECURRING_EXPENSE, EXPENSE_CATEGORY, CASH_ACCOUNT, CAPITAL_ENTRY,
-PROMOTION, USER, BRANCH, SETTINGS), `record_id null`, `label`, `details`, `created_at`.
+SUPPLIER_PAYMENT, EXPENSE, RECURRING_EXPENSE, EXPENSE_CATEGORY, CASH_ACCOUNT, CASH_COUNT,
+CAPITAL_ENTRY, PROMOTION, USER, BRANCH, SETTINGS), `record_id null`, `label`, `details`, `created_at`.
 Written by `core/activity.py` in the same transaction as the change, for changes made through
 the business API: record edits and deletes, sale and purchase-order cancellation, purchase line
 removal, stock adjustment, blacklist changes and business settings. Not logged: creations,
@@ -392,6 +394,11 @@ an advance that has refills cannot lower its amount below Σ refills or move it 
 category or cash account; deleting it deletes its refills.
 **SupplierPayment (T)**: `supplier FK (cascade)`, `purchase FK null (set null)`,
 `amount`, `payment_date date`, `cash_account FK null`, `paid_by FK User null`, `note`.
+**CashCount (T)**: `user FK null (set null)`, `username` (kept if the login is deleted),
+`branch FK (protect)`, `date date`, `note_10, note_20, note_50, note_100, note_500, note_1000,
+note_2000, note_5000 uint` (number of notes, 0–100000). Unique (user, branch, date). The
+end-of-day count of the notes one person holds; total = Σ value × count. A record only:
+it changes no cash account balance or report.
 **CapitalEntry (T)**: `date`, `type enum OWNER_IN|OWNER_OUT`, `amount decimal(14,2)`, `note`.
 **RecurringExpense (T)**: `branch FK null`, `category FK (protect)`, `description`,
 `amount`, `frequency enum MONTHLY|WEEKLY|CUSTOM`, `interval_days int 30`,
@@ -401,7 +408,7 @@ auto-posts expenses from it.
 ### 4.11 Entity relationships (summary)
 
 ```
-Business 1─* Branch, User, Category, Brand, Item, Customer, Supplier, Sale, Purchase,
+Business 1─* CashCount, Branch, User, Category, Brand, Item, Customer, Supplier, Sale, Purchase,
              CashAccount, ExpenseCategory, Expense, SupplierPayment, CapitalEntry,
              RecurringExpense, SeasonalDiscount, StockLot, StockMovement
 Category 1─* Category (parent)          Item *─1 Category, Brand
@@ -699,7 +706,7 @@ not counted anywhere.
 
 ### 5.14 Back-dating
 
-One rule for `received_date`, `sale_date` and `payment_date`: omitted or today = now;
+One rule for `received_date`, `sale_date`, `payment_date` and the cash count `date`: omitted or today = now;
 future → 400; past requires manager+ and `Business.backdate_limit_days` (0 → 400;
 N → no earlier than today − N; null → any). Changing the limit does not touch
 existing records. Supplier payment and expense dates are not covered by this limit.
@@ -884,6 +891,8 @@ includes overdue (any date ≤ today+days) where not fully settled; ordered due_
 | `/expenses/` CRUD | manager+ | `id,branch,branch_name,category,category_name,description,amount,expense_date,cash_account,paid_by,note,created_at,is_refill,refilled_amount,refill_pending,refill_status (PENDING\|PARTIAL\|REFILLED, null if not an advance),refills[{id,amount,refill_date,cash_account,recorded_by,recorded_by_name,note,created_at}]`; create body `{branch?,category,description,amount>=0.01,expense_date? (default today),cash_account?}`; filters `branch,category,expense_date,cash_account,refill_status=pending\|refilled` |
 | `/expenses/{id}/refill/` POST | manager+ | body `{amount>=0.01, refill_date? (default today), note?}` → 201 with the updated expense; 400 `{detail}` if not a cash advance, amount > still to refill, or bad date |
 | `/recurring-expenses/` CRUD | manager+ | `id,branch,category,category_name,description,amount,frequency,interval_days,next_due_date,is_active` |
+| `GET /cash-counts/?from=&to=&user=&branch=` | staff (cashier: own rows only) | default today, at most 92 days, not paginated; `{results:[{id,user,username,full_name,branch,branch_name,date,note_10…note_5000,total,updated_at}], total}` |
+| `POST /cash-counts/` | staff | `{branch, date? (default today, §5.14), note_10?…note_5000? (default 0)}`; always the caller's own count; 201 created, 200 when it replaced the count of that branch and day (logged as `CASH_COUNT`) |
 | `/capital-entries/` CRUD | business_admin | `id,date,type,amount,note,created_at` |
 | `/seasonal-discounts/` CRUD | manager+ | `id,name,scope,target_id,discount_percentage,start_date,end_date,is_active,created_at` |
 | `GET/PATCH /finance-settings/` | business_admin | `{tax_rate:"15.00", installment_interest_rate:"2.00", cashier_discount_cap:"20.00"}` (among others), percentages 0–100 |
@@ -1004,6 +1013,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/stock/lots` | ADMIN_MANAGER | FIFO lot registry | stock-lots |
 | `/stock/movements` | ADMIN_MANAGER | movement audit trail | stock-movements |
 | `/suppliers` | ADMIN_MANAGER | supplier CRUD | suppliers |
+| `/cash-count` | STAFF | end-of-day note count (own, per branch) with live total; date picker only for manager+ when back-dating is on; saved counts with total (cashier: own only) | cash-counts, branches |
 | `/expenses` | ADMIN_MANAGER | expense CRUD; refill column + **Refill** button/modal for cash advances (partial allowed, past refills listed); refill-status filter (`?refill_status=pending` preselects it, used by the dashboard card) | expenses, expense-categories (read), cash-accounts, branches |
 | `/expenses/recurring` | ADMIN_MANAGER | recurring expense CRUD | recurring-expenses |
 | `/promotions` | ADMIN_MANAGER | seasonal discount CRUD (scope ALL/CATEGORY/BRAND/ITEM) | seasonal-discounts |

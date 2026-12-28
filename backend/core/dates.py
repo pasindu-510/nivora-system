@@ -13,7 +13,7 @@ from django.utils.dateparse import parse_date
 from rest_framework.exceptions import ValidationError
 
 
-def _as_date(value, name):
+def parse_day(value, name):
     if isinstance(value, date):
         return value
     try:
@@ -27,12 +27,12 @@ def _as_date(value, name):
 
 def day_start(day, name='date'):
     """Aware datetime at local midnight of ``day`` (date or YYYY-MM-DD)."""
-    return timezone.make_aware(datetime.combine(_as_date(day, name), time.min))
+    return timezone.make_aware(datetime.combine(parse_day(day, name), time.min))
 
 
 def day_end(day, name='date'):
     """Aware datetime at local midnight after ``day`` (exclusive upper bound)."""
-    return day_start(_as_date(day, name) + timedelta(days=1))
+    return day_start(parse_day(day, name) + timedelta(days=1))
 
 
 def filter_local_dates(queryset, field, start=None, end=None):

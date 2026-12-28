@@ -26,6 +26,7 @@ import StockLotsPage from '../pages/StockLotsPage.jsx';
 import StockMovementsPage from '../pages/StockMovementsPage.jsx';
 import SuppliersPage from '../pages/SuppliersPage.jsx';
 import SupplierPaymentsPage from '../pages/SupplierPaymentsPage.jsx';
+import CashCountPage from '../pages/CashCountPage.jsx';
 import ExpensesPage from '../pages/ExpensesPage.jsx';
 import RecurringExpensesPage from '../pages/RecurringExpensesPage.jsx';
 import ExpenseCategoriesPage from '../pages/ExpenseCategoriesPage.jsx';
@@ -108,7 +109,8 @@ export default function AppRoutes() {
         <Route path="/suppliers" element={guarded(ADMIN_MANAGER, <SuppliersPage />)} />
         <Route path="/suppliers/payments" element={guarded(ADMIN_MANAGER, <SupplierPaymentsPage />)} />
 
-        {/* Finance — admin/manager */}
+        {/* Finance — admin/manager, except the daily cash count (all staff) */}
+        <Route path="/cash-count" element={guarded(STAFF, <CashCountPage />)} />
         <Route path="/expenses" element={guarded(ADMIN_MANAGER, <ExpensesPage />)} />
         <Route path="/expenses/recurring" element={guarded(ADMIN_MANAGER, <RecurringExpensesPage />)} />
         <Route path="/expenses/categories" element={guarded(ADMIN_MANAGER, <ExpenseCategoriesPage />)} />

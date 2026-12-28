@@ -93,6 +93,8 @@ class TenantIsolationTests(APITestCase):
         ids['capital-entries'] = post('/api/capital-entries/', {
             'type': 'OWNER_IN', 'amount': '500', 'date': today,
             'note': f'{tag} capital'})['id']
+        ids['cash-counts'] = post('/api/cash-counts/', {
+            'branch': branch.id, 'note_100': 3})['id']
         ids['supplier-payments'] = post('/api/supplier-payments/', {
             'supplier': ids['suppliers'], 'amount': '5', 'payment_date': today,
             'cash_account': ids['cash-accounts'], 'note': f'{tag} paid'})['id']
@@ -115,7 +117,7 @@ class TenantIsolationTests(APITestCase):
         'suppliers', 'purchases', 'stock-lots', 'stock-movements', 'sales',
         'payments', 'cash-accounts', 'expense-categories', 'expenses',
         'supplier-payments', 'capital-entries', 'recurring-expenses',
-        'seasonal-discounts', 'users',
+        'seasonal-discounts', 'users', 'cash-counts',
     ]
 
     def _snapshot(self):
@@ -150,6 +152,8 @@ class TenantIsolationTests(APITestCase):
             f"/api/purchases/?supplier={a['suppliers']}",
             f"/api/expenses/?category={a['expense-categories']}",
             f"/api/activity-logs/?record_id={a['brands']}",
+            f"/api/cash-counts/?user={a['users']}",
+            f"/api/cash-counts/?branch={a['branches']}",
             '/api/customers/?blacklisted=false',
             '/api/attendance/', f"/api/attendance/?user={a['users']}",
             '/api/shop-devices/',
@@ -275,6 +279,7 @@ class TenantIsolationTests(APITestCase):
                            'branch': b['branches'],
                            'lines': [{'item': b['items'], 'quantity': 1,
                                       'unit_cost': '1'}]}),
+            ('cash-counts', {'branch': a['branches'], 'note_100': 1}),
             ('users', {'username': 'sneaky', 'password': 'testpass1234',
                        'role': 'cashier', 'branch': a['branches']}),
             ('users', {'username': 'sneaky2', 'password': 'testpass1234',

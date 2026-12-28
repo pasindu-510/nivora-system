@@ -31,6 +31,7 @@ const RECORD_TYPES = {
   RECURRING_EXPENSE: 'Recurring expense',
   EXPENSE_CATEGORY: 'Expense category',
   CASH_ACCOUNT: 'Cash account',
+  CASH_COUNT: 'Cash count',
   CAPITAL_ENTRY: 'Capital entry',
   PROMOTION: 'Promotion',
   USER: 'User',

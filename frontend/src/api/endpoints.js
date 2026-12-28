@@ -216,6 +216,13 @@ export const cashAccountsApi = {
   remove: (id) => api.delete(`/cash-accounts/${id}/`),
 };
 
+export const cashCountsApi = {
+  /** GET /api/cash-counts/ — from, to, user, branch; cashiers get only their own */
+  list: (params) => api.get('/cash-counts/', { params }),
+  /** POST /api/cash-counts/ — save (or replace) my count for a branch and day */
+  save: (data) => api.post('/cash-counts/', data),
+};
+
 export const capitalEntriesApi = {
   list: (params) => api.get('/capital-entries/', { params }),
   create: (data) => api.post('/capital-entries/', data),
@@ -308,6 +315,7 @@ export default {
   paymentsApi,
   seasonalDiscountsApi,
   cashAccountsApi,
+  cashCountsApi,
   capitalEntriesApi,
   expenseCategoriesApi,
   expensesApi,

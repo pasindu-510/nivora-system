@@ -66,6 +66,7 @@ export const menuGroups = [
   {
     label: 'Finance',
     items: [
+      { label: 'Cash Count', to: '/cash-count', icon: 'clipboard', roles: STAFF },
       { label: 'Expenses', to: '/expenses', icon: 'receipt', roles: ADMIN_MANAGER },
       { label: 'Recurring Expenses', to: '/expenses/recurring', icon: 'repeat', roles: ADMIN_MANAGER },
       { label: 'Expense Categories', to: '/expenses/categories', icon: 'folder', roles: ADMIN_MANAGER },

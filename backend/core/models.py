@@ -891,3 +891,50 @@ class AttendanceDay(BusinessModel):
 
     def __str__(self):
         return f'{self.user_id} {self.date}'
+
+
+#: LKR notes counted at the end of the day; each has a ``note_<value>`` column.
+CASH_NOTES = (10, 20, 50, 100, 500, 1000, 2000, 5000)
+
+
+class CashCount(BusinessModel):
+    """Notes one person holds in one branch at the end of one local day.
+
+    A record only: it does not change any cash account balance.
+    """
+
+    # The name is kept so the count stays readable if the login is deleted.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='cash_counts',
+    )
+    username = models.CharField(max_length=150)
+    branch = models.ForeignKey(
+        Branch, on_delete=models.PROTECT, related_name='cash_counts'
+    )
+    date = models.DateField()
+    note_10 = models.PositiveIntegerField(default=0)
+    note_20 = models.PositiveIntegerField(default=0)
+    note_50 = models.PositiveIntegerField(default=0)
+    note_100 = models.PositiveIntegerField(default=0)
+    note_500 = models.PositiveIntegerField(default=0)
+    note_1000 = models.PositiveIntegerField(default=0)
+    note_2000 = models.PositiveIntegerField(default=0)
+    note_5000 = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['-date', 'username', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'branch', 'date'],
+                name='one_cash_count_per_user_branch_day',
+            ),
+        ]
+        indexes = [models.Index(fields=['business', 'date'])]
+
+    @property
+    def total(self):
+        return sum(value * getattr(self, f'note_{value}') for value in CASH_NOTES)
+
+    def __str__(self):
+        return f'{self.date} {self.username}'

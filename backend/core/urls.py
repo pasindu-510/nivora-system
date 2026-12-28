@@ -34,6 +34,7 @@ Full API map (spec section 6):
     GET   /api/payments/              payment registry
     GET   /api/installments/due/      overdue + due-soon installments
     CRUD  /api/cash-accounts/         cash/bank accounts
+    GET/POST /api/cash-counts/        end-of-day note count per user
     CRUD  /api/expense-categories/    expense categories
     CRUD  /api/expenses/              expenses
     CRUD  /api/supplier-payments/     supplier payments
@@ -99,6 +100,7 @@ from .views.business_logo import BusinessLogoView
 from .views.attendance import (
     AttendancePingView, AttendanceView, ShopDeviceDetailView, ShopDeviceView,
 )
+from .views.cash_counts import CashCountView
 from .views.health import HealthView
 
 router = DefaultRouter()
@@ -150,6 +152,7 @@ urlpatterns = [
     path('stock-ins/<int:pk>/', StockInDetailView.as_view(), name='stock-in-detail'),
     path('attendance/', AttendanceView.as_view(), name='attendance'),
     path('attendance/ping/', AttendancePingView.as_view(), name='attendance-ping'),
+    path('cash-counts/', CashCountView.as_view(), name='cash-counts'),
     path('shop-devices/', ShopDeviceView.as_view(), name='shop-devices'),
     path('shop-devices/<int:pk>/', ShopDeviceDetailView.as_view(), name='shop-device'),
     path('auth/', include(auth_urlpatterns)),

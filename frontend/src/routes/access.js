@@ -22,6 +22,7 @@ export const routeAccess = {
   '/installments': STAFF,
   '/installments/calculator': STAFF,
   '/customers': STAFF,
+  '/cash-count': STAFF,
   '/items': STAFF,
 
   '/categories': ADMIN_MANAGER,

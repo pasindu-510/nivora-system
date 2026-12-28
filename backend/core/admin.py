@@ -17,6 +17,7 @@ from .models import (
     Business,
     CapitalEntry,
     CashAccount,
+    CashCount,
     Category,
     Customer,
     Expense,
@@ -308,6 +309,12 @@ class PurchaseReceiptAdmin(admin.ModelAdmin):
 class CashAccountAdmin(admin.ModelAdmin):
     list_display = ('name', 'business', 'type', 'opening_balance', 'is_active')
     list_filter = ('business', 'type', 'is_active')
+
+
+@admin.register(CashCount, site=admin_site)
+class CashCountAdmin(admin.ModelAdmin):
+    list_display = ('date', 'business', 'branch', 'username', 'total')
+    list_filter = ('business', 'date')
 
 
 @admin.register(ExpenseCategory, site=admin_site)
