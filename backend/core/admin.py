@@ -18,6 +18,7 @@ from .models import (
     CapitalEntry,
     CashAccount,
     CashCount,
+    CashDeposit,
     Category,
     Customer,
     Expense,
@@ -314,6 +315,15 @@ class CashAccountAdmin(admin.ModelAdmin):
 @admin.register(CashCount, site=admin_site)
 class CashCountAdmin(admin.ModelAdmin):
     list_display = ('date', 'business', 'branch', 'username', 'total')
+    list_filter = ('business', 'date')
+
+
+@admin.register(CashDeposit, site=admin_site)
+class CashDepositAdmin(admin.ModelAdmin):
+    list_display = (
+        'date', 'business', 'branch', 'username', 'amount',
+        'from_account', 'to_account',
+    )
     list_filter = ('business', 'date')
 
 

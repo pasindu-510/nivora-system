@@ -78,6 +78,7 @@ export const qk = {
   finance: {
     cashAccounts: (params) => ['finance', 'cash-accounts', params ?? {}],
     cashCounts: (params) => ['finance', 'cash-counts', params ?? {}],
+    cashDeposits: (params) => ['finance', 'cash-deposits', params ?? {}],
     capitalEntries: (params) => ['finance', 'capital-entries', params ?? {}],
     expenseCategories: (params) => ['finance', 'expense-categories', params ?? {}],
     expenses: (params) => ['finance', 'expenses', params ?? {}],

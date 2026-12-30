@@ -8,6 +8,7 @@ import useDocumentTitle from '../hooks/useDocumentTitle.js';
 import { useApiMutation } from '../hooks/useApiMutation.js';
 import { formatDate, formatLKR } from '../utils/format.js';
 import { ADMIN_MANAGER, canAccess } from '../utils/permissions.js';
+import { DepositForm, SavedDeposits } from '../components/CashDeposits.jsx';
 import DataTable from '../components/DataTable.jsx';
 import EntryDateField, { pastDate, useBackdate } from '../components/EntryDateField.jsx';
 import FormField from '../components/FormField.jsx';
@@ -110,7 +111,7 @@ function NotesForm({ existing, saving, onSave }) {
   );
 }
 
-/** Saved counts: a cashier sees their own, managers and admins everyone's. */
+/** Saved counts and deposits: a cashier sees their own, managers and admins everyone's. */
 function SavedCounts({ today, seesAll, branches }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -180,6 +181,11 @@ function SavedCounts({ today, seesAll, branches }) {
           ) : null}
         </>
       )}
+
+      <h2 className="pt-3 text-base font-bold text-slate-900">
+        {seesAll ? 'Bank deposits' : 'My bank deposits'}
+      </h2>
+      <SavedDeposits params={params} canRemove={seesAll} />
     </section>
   );
 }
@@ -242,7 +248,7 @@ export default function CashCountPage() {
     <div className="space-y-6">
       <PageHeader
         title="Cash Count"
-        description="At the end of the day, enter how many of each note you have."
+        description="At the end of the day, enter how many of each note you have and what you deposited."
       />
 
       <section className="card space-y-4 p-5">
@@ -305,6 +311,8 @@ export default function CashCountPage() {
           <p className="text-sm font-medium text-rose-600" role="alert">{error}</p>
         ) : null}
       </section>
+
+      {branchId ? <DepositForm branchId={branchId} day={day} backDate={backDate} /> : null}
 
       <SavedCounts
         today={today}

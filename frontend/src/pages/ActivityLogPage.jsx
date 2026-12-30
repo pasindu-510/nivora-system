@@ -32,6 +32,7 @@ const RECORD_TYPES = {
   EXPENSE_CATEGORY: 'Expense category',
   CASH_ACCOUNT: 'Cash account',
   CASH_COUNT: 'Cash count',
+  CASH_DEPOSIT: 'Bank deposit',
   CAPITAL_ENTRY: 'Capital entry',
   PROMOTION: 'Promotion',
   USER: 'User',

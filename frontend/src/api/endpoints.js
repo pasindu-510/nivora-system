@@ -223,6 +223,15 @@ export const cashCountsApi = {
   save: (data) => api.post('/cash-counts/', data),
 };
 
+export const cashDepositsApi = {
+  /** GET /api/cash-deposits/ — same filters as cash counts */
+  list: (params) => api.get('/cash-deposits/', { params }),
+  /** POST /api/cash-deposits/ — cash taken to the bank; moves both balances */
+  create: (data) => api.post('/cash-deposits/', data),
+  /** DELETE /api/cash-deposits/{id}/ — manager+; puts the money back */
+  remove: (id) => api.delete(`/cash-deposits/${id}/`),
+};
+
 export const capitalEntriesApi = {
   list: (params) => api.get('/capital-entries/', { params }),
   create: (data) => api.post('/capital-entries/', data),

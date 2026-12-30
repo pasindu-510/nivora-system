@@ -95,6 +95,11 @@ class TenantIsolationTests(APITestCase):
             'note': f'{tag} capital'})['id']
         ids['cash-counts'] = post('/api/cash-counts/', {
             'branch': branch.id, 'note_100': 3})['id']
+        ids['bank'] = post('/api/cash-accounts/', {
+            'name': f'{tag} bank', 'type': 'BANK', 'opening_balance': '0'})['id']
+        ids['cash-deposits'] = post('/api/cash-deposits/', {
+            'branch': branch.id, 'amount': '10', 'note': f'{tag} slip',
+            'from_account': ids['cash-accounts'], 'to_account': ids['bank']})['id']
         ids['supplier-payments'] = post('/api/supplier-payments/', {
             'supplier': ids['suppliers'], 'amount': '5', 'payment_date': today,
             'cash_account': ids['cash-accounts'], 'note': f'{tag} paid'})['id']
@@ -117,7 +122,7 @@ class TenantIsolationTests(APITestCase):
         'suppliers', 'purchases', 'stock-lots', 'stock-movements', 'sales',
         'payments', 'cash-accounts', 'expense-categories', 'expenses',
         'supplier-payments', 'capital-entries', 'recurring-expenses',
-        'seasonal-discounts', 'users', 'cash-counts',
+        'seasonal-discounts', 'users', 'cash-counts', 'cash-deposits',
     ]
 
     def _snapshot(self):
@@ -154,6 +159,8 @@ class TenantIsolationTests(APITestCase):
             f"/api/activity-logs/?record_id={a['brands']}",
             f"/api/cash-counts/?user={a['users']}",
             f"/api/cash-counts/?branch={a['branches']}",
+            f"/api/cash-deposits/?user={a['users']}",
+            f"/api/cash-deposits/?branch={a['branches']}",
             '/api/customers/?blacklisted=false',
             '/api/attendance/', f"/api/attendance/?user={a['users']}",
             '/api/shop-devices/',
@@ -280,6 +287,14 @@ class TenantIsolationTests(APITestCase):
                            'lines': [{'item': b['items'], 'quantity': 1,
                                       'unit_cost': '1'}]}),
             ('cash-counts', {'branch': a['branches'], 'note_100': 1}),
+            *(('cash-deposits', {
+                'branch': b['branches'], 'amount': '1',
+                'from_account': b['cash-accounts'], 'to_account': b['bank'],
+                **foreign,
+            }) for foreign in (
+                {'branch': a['branches']}, {'from_account': a['cash-accounts']},
+                {'to_account': a['bank']},
+            )),
             ('users', {'username': 'sneaky', 'password': 'testpass1234',
                        'role': 'cashier', 'branch': a['branches']}),
             ('users', {'username': 'sneaky2', 'password': 'testpass1234',
@@ -337,7 +352,8 @@ class TenantIsolationTests(APITestCase):
                 return [mine(v, key) for v in value]
             id_keys = {'parent', 'category', 'brand', 'opening_branch', 'branch',
                        'customer', 'item', 'cash_account', 'guarantors', 'supplier',
-                       'purchase', 'target_id', 'business'}
+                       'purchase', 'target_id', 'business', 'from_account',
+                       'to_account'}
             if key not in id_keys or not isinstance(value, int):
                 return value
             for name, theirs in a.items():
@@ -350,6 +366,7 @@ class TenantIsolationTests(APITestCase):
             'parent': ['categories'], 'category': ['categories', 'expense-categories'],
             'brand': ['brands'], 'opening_branch': ['branches'], 'branch': ['branches'],
             'customer': ['customers'], 'item': ['items'],
+            'from_account': ['cash-accounts'], 'to_account': ['bank'],
             'cash_account': ['cash-accounts'], 'guarantors': ['guarantor'],
             'supplier': ['suppliers'], 'purchase': ['purchases'],
             'target_id': ['items', 'categories', 'brands'], 'business': ['business'],

@@ -938,3 +938,37 @@ class CashCount(BusinessModel):
 
     def __str__(self):
         return f'{self.date} {self.username}'
+
+
+class CashDeposit(BusinessModel):
+    """Cash taken to the bank: moves ``amount`` between two accounts.
+
+    Never edited; a wrong one is removed, which puts the money back.
+    """
+
+    # The name is kept so the deposit stays readable if the login is deleted.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='cash_deposits',
+    )
+    username = models.CharField(max_length=150)
+    branch = models.ForeignKey(
+        Branch, on_delete=models.PROTECT, related_name='cash_deposits'
+    )
+    date = models.DateField()
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    # Protected: losing one side would leave the other balance wrong.
+    from_account = models.ForeignKey(
+        CashAccount, on_delete=models.PROTECT, related_name='deposits_out'
+    )
+    to_account = models.ForeignKey(
+        CashAccount, on_delete=models.PROTECT, related_name='deposits_in'
+    )
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ['-date', '-id']
+        indexes = [models.Index(fields=['business', 'date'])]
+
+    def __str__(self):
+        return f'{self.date} {self.username} {self.amount}'

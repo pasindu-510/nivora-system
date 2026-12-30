@@ -27,6 +27,7 @@ from .activity import log_activity
 from .models import (
     ActivityLog,
     CashAccount,
+    CashDeposit,
     Expense,
     ExpenseCategory,
     ExpenseRefill,
@@ -841,24 +842,28 @@ def account_balances(business):
     """Return each active cash account's current balance.
 
     balance = opening + sale payments in + cash-advance refills in
-              − expenses out − supplier payments out.
+              + deposits in − expenses out − supplier payments out
+              − deposits out.
     """
     accounts = list(CashAccount.objects.filter(business=business, is_active=True))
     ids = [acct.id for acct in accounts]
 
-    def _totals(queryset):
+    def _totals(queryset, field='cash_account_id'):
         # One grouped query per source instead of one per account (B-22).
         rows = (
-            queryset.filter(cash_account_id__in=ids)
-            .values('cash_account_id')
+            queryset.filter(**{f'{field}__in': ids})
+            .values(field)
             .annotate(total=Sum('amount'))
         )
-        return {row['cash_account_id']: row['total'] or Decimal(0) for row in rows}
+        return {row[field]: row['total'] or Decimal(0) for row in rows}
 
     inflow = _totals(Payment.objects.filter(business=business))
     refills_in = _totals(ExpenseRefill.objects.filter(business=business))
     outflow = _totals(Expense.objects.filter(business=business))
     supplier_out = _totals(SupplierPayment.objects.all())
+    deposits = CashDeposit.objects.filter(business=business)
+    deposits_in = _totals(deposits, 'to_account_id')
+    deposits_out = _totals(deposits, 'from_account_id')
 
     balance_map = {}
     for acct in accounts:
@@ -866,8 +871,10 @@ def account_balances(business):
             Decimal(acct.opening_balance)
             + inflow.get(acct.id, Decimal(0))
             + refills_in.get(acct.id, Decimal(0))
+            + deposits_in.get(acct.id, Decimal(0))
             - outflow.get(acct.id, Decimal(0))
             - supplier_out.get(acct.id, Decimal(0))
+            - deposits_out.get(acct.id, Decimal(0))
         ).quantize(Decimal('0.01'))
     return balance_map
 
