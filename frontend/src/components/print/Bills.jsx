@@ -39,25 +39,25 @@ function MetaCell({ label, value }) {
   );
 }
 
-/** Brand block — 56px logo square (uploaded logo, else bolt mark) + identity lines. */
+/** Brand block — uploaded logo at its own shape, never cropped (else bolt mark) + identity lines. */
 function BrandBlock({ sale }) {
   const logoUrl = sale.business_logo || null;
   return (
     <div className="border-b-2 border-slate-900 pb-2.5">
       <div className="flex items-center gap-3.5">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-600">
-          {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt={sale.business_name || 'Business logo'}
-              className="h-full w-full object-cover"
-            />
-          ) : (
+        {logoUrl ? (
+          <img
+            src={logoUrl}
+            alt={sale.business_name || 'Business logo'}
+            className="h-auto max-h-16 w-auto max-w-[180px] shrink-0"
+          />
+        ) : (
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-600">
             <svg width="30" height="30" viewBox="0 0 32 32" fill="#ffffff" aria-hidden="true">
               <path d="M18.4 4 8 18.2h6.1L12.8 28 24 13.4h-6.6L18.4 4z" />
             </svg>
-          )}
-        </div>
+          </div>
+        )}
         <div className="min-w-0 text-[11px] leading-snug text-slate-700">
           <p className="text-[22px] font-extrabold leading-tight tracking-tight text-slate-900">
             {sale.business_name || 'NIVORA SM'}
