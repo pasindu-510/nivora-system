@@ -569,6 +569,8 @@ class DashboardSummaryView(APIView):
 
     Returns OrderedDict with keys matching the frontend consume contract:
     - today_sales: Decimal rounded 2
+    - cash_in_today: CASH payments received today, rounded 2
+    - other_in_today: CARD and TRANSFER payments received today, rounded 2
     - low_stock_count: int
     - low_stock_items: list of OrderedDict {id, code, name, stock_quantity}
     - top_item: string name of best-selling item today by total units, or null
@@ -594,6 +596,15 @@ class DashboardSummaryView(APIView):
                 created_at__gte=day_start(today),
                 status__in=[Sale.OPEN, Sale.CLOSED],
             ).aggregate(total=Sum('total_cost'))['total'] or Decimal(0)
+        )
+
+        # Money actually received today (full sales, down payments and
+        # installments). Differs from today_sales, which is the billed total.
+        received_today = filter_local_dates(
+            Payment.objects.filter(business=business), 'created_at', today, today,
+        ).exclude(sale__status=Sale.CANCELLED).aggregate(
+            cash=Sum('amount', filter=Q(method=Payment.CASH)),
+            other=Sum('amount', filter=~Q(method=Payment.CASH)),
         )
 
         # low_stock_count: active Items where stock_quantity <= low_stock_threshold
@@ -677,6 +688,8 @@ class DashboardSummaryView(APIView):
         return Response(
             OrderedDict(
                 today_sales=round(today_sales, 2),
+                cash_in_today=round(received_today['cash'] or Decimal(0), 2),
+                other_in_today=round(received_today['other'] or Decimal(0), 2),
                 low_stock_count=low_stock_count,
                 low_stock_items=low_stock_items,
                 top_item=top_item,

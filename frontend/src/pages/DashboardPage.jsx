@@ -53,6 +53,20 @@ const IconTag = (
   </svg>
 );
 
+const IconCash = (
+  <svg xmlns="http://www.w3.org/2000/svg" className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 6.75h18v10.5H3V6.75zM12 14.25a2.25 2.25 0 100-4.5 2.25 2.25 0 000 4.5zM6 12h.008M18 12h.008" />
+  </svg>
+);
+
+/** What "Cash in today" covers, plus card/transfer money when there is any. */
+function cashInHint(summary) {
+  const other = Number(summary.otherInToday);
+  return other > 0
+    ? `Cash only. Card and transfer: ${formatLKR(other)}`
+    : 'Cash sales, down payments and installments';
+}
+
 /** "Potential profit LKR x" when both stock values are known. */
 function stockMarginHint(summary) {
   const cost = Number(summary.stockCostValue);
@@ -85,6 +99,8 @@ function normalizeSummary(raw) {
   if (!raw || typeof raw !== 'object') return {};
   return {
     todaySales: firstDefined(raw.today_sales, raw.todaySales, raw.sales_today),
+    cashInToday: raw.cash_in_today,
+    otherInToday: raw.other_in_today,
     lowStockCount: firstDefined(raw.low_stock_count, raw.lowStockCount, raw.low_stock),
     dueInstallments: firstDefined(
       raw.due_installments_count,
@@ -219,7 +235,16 @@ export default function DashboardPage() {
           tone="brand"
           loading={loading}
           icon={IconCurrency}
-          hint="Across your visible branches"
+          hint="Total billed, including unpaid installments"
+        />
+        <StatCard
+          label="Cash in today"
+          value={summary.cashInToday ?? '—'}
+          currency
+          tone="positive"
+          loading={loading}
+          icon={IconCash}
+          hint={cashInHint(summary)}
         />
         <StatCard
           label="Low stock products"
@@ -237,6 +262,10 @@ export default function DashboardPage() {
           icon={IconCalendar}
           hint="Overdue and due within 7 days"
         />
+      </div>
+
+      {/* Top product + stock value + cash advances row */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Top product"
           value={summary.topItem ?? '—'}
@@ -245,10 +274,6 @@ export default function DashboardPage() {
           icon={IconStar}
           hint="Best seller today"
         />
-      </div>
-
-      {/* Stock value + cash advances row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           label="Stock value (cost)"
           value={summary.stockCostValue ?? '—'}

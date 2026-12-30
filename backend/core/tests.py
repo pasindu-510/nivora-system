@@ -1484,7 +1484,8 @@ class DashboardSummaryTests(APITestCase):
 
         # Check all expected keys present
         expected_keys = {
-            'today_sales', 'low_stock_count', 'low_stock_items',
+            'today_sales', 'cash_in_today', 'other_in_today',
+            'low_stock_count', 'low_stock_items',
             'top_item', 'due_installments_count', 'due_installments_list',
             'open_sales', 'stock_cost_value', 'stock_selling_value',
             'cash_advances_pending',
@@ -1529,6 +1530,70 @@ class DashboardSummaryTests(APITestCase):
         resp = self.client.get(reverse('dashboard-summary'))
         self.assertEqual(Decimal(str(resp.data['stock_cost_value'])), Decimal('1050.00'))
         self.assertEqual(Decimal(str(resp.data['stock_selling_value'])), Decimal('2100.00'))
+
+    def _money_in(self):
+        self.client.force_authenticate(self.manager)
+        data = self.client.get(reverse('dashboard-summary')).data
+        return tuple(
+            Decimal(str(data[key]))
+            for key in ('today_sales', 'cash_in_today', 'other_in_today')
+        )
+
+    def _installment_sale(self, down='50.00', **kwargs):
+        return record_sale(
+            business=self.biz, branch=self.branch, created_by=self.cashier,
+            lines=[{'item': self.item, 'quantity': 1}],
+            is_single_payment=False, down_payment=Decimal(down),
+            number_of_installments=2, **kwargs,
+        )
+
+    def test_cash_in_today_counts_only_money_received(self):
+        self.assertEqual(self._money_in(), (0, 0, 0))
+        full = record_sale(
+            business=self.biz, branch=self.branch, created_by=self.cashier,
+            lines=[{'item': self.item, 'quantity': 2}],
+        )
+        plan = self._installment_sale()
+        first, second = plan.installments.order_by('number')
+        record_installment_payment(
+            business=self.biz, installment=first, amount=Decimal('10.00'),
+        )
+        record_installment_payment(
+            business=self.biz, installment=second, amount=Decimal('5.00'),
+            method=Payment.CARD,
+        )
+        record_installment_payment(
+            business=self.biz, installment=second, amount=Decimal('3.00'),
+            method=Payment.TRANSFER,
+        )
+        self.assertEqual(self._money_in(), (
+            full.total_cost + plan.total_cost,
+            full.total_cost + Decimal('60.00'),
+            Decimal('8.00'),
+        ))
+
+    def test_cash_in_today_skips_other_days_cancelled_and_other_shops(self):
+        old = self._installment_sale()
+        yesterday = timezone.now() - timedelta(days=1)
+        Sale.objects.filter(pk=old.pk).update(created_at=yesterday)
+        Payment.objects.filter(sale=old).update(created_at=yesterday)
+        cancelled = self._installment_sale()
+        Sale.objects.filter(pk=cancelled.pk).update(status=Sale.CANCELLED)
+        other = _make_business('Other Co')
+        other_branch = _make_branch(other, 'Other')
+        record_sale(
+            business=other, branch=other_branch,
+            created_by=_make_user('oth', RoleConstants.CASHIER, other, other_branch),
+            lines=[{'item': _make_item(other, 'OTH-1', '1.00', '9.00', opening=5,
+                                       branch=other_branch), 'quantity': 1}],
+        )
+        self.assertEqual(self._money_in(), (0, 0, 0))
+        # An installment collected today on an older sale is cash in today.
+        record_installment_payment(
+            business=self.biz, installment=old.installments.order_by('number').first(),
+            amount=Decimal('20.00'),
+        )
+        self.assertEqual(self._money_in(), (0, Decimal('20.00'), 0))
 
     def test_dashboard_summary_not_404(self):
         self.client.force_authenticate(self.manager)
