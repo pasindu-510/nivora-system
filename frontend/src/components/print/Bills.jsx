@@ -367,24 +367,6 @@ export function SaleInvoiceBill({ sale }) {
                 {formatLKR(sale.total_cost)}
               </td>
             </tr>
-            {Number(sale.plan_interest) > 0 ? (
-              <>
-                <tr>
-                  <td className="py-1 pr-4 text-slate-600">
-                    Installment interest ({Number(sale.monthly_interest_rate)}% per month)
-                  </td>
-                  <td className="py-1 text-right font-medium tabular-nums">
-                    + {formatLKR(sale.plan_interest)}
-                  </td>
-                </tr>
-                <tr className="border-t border-slate-300">
-                  <td className="py-1 pr-4 font-bold text-slate-900">Total payable</td>
-                  <td className="py-1 text-right font-bold tabular-nums">
-                    {formatLKR(Number(sale.total_cost) + Number(sale.plan_interest))}
-                  </td>
-                </tr>
-              </>
-            ) : null}
           </tbody>
         </table>
       </div>
