@@ -120,15 +120,11 @@ function ScheduleTable({ installments, highlightNumber = null }) {
           <th className="py-1.5 pr-2">Due date</th>
           <th className="w-32 py-1.5 pr-2 text-right">Amount</th>
           <th className="w-32 py-1.5 pr-2 text-right">Paid</th>
-          <th className="w-32 py-1.5 pr-2 text-right">Balance</th>
           <th className="w-16 py-1.5 text-right">Status</th>
         </tr>
       </thead>
       <tbody>
         {installments.map((row) => {
-          const amount = Number(row.amount) || 0;
-          const paidAmount = Number(row.paid_amount) || 0;
-          const outstanding = Math.max(0, amount - paidAmount);
           const isPaid = Boolean(row.is_paid);
           const highlighted = hasHighlight && Number(row.number) === Number(highlightNumber);
           return (
@@ -137,7 +133,6 @@ function ScheduleTable({ installments, highlightNumber = null }) {
               <td className="py-1.5 pr-2">{formatDate(row.due_date)}</td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{formatLKR(row.amount)}</td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{formatLKR(row.paid_amount)}</td>
-              <td className="py-1.5 pr-2 text-right tabular-nums">{formatLKR(outstanding)}</td>
               <td className={`py-1.5 text-right ${highlighted ? 'font-bold' : ''}`}>
                 {isPaid ? '✓' : '—'}
               </td>
@@ -464,18 +459,6 @@ export function InstallmentReceiptBill({ sale, payment }) {
           <span className="font-medium text-slate-900">{payment.note}</span>
         </p>
       ) : null}
-
-      <div className="mb-3 flex items-baseline justify-between gap-4 break-inside-avoid border-y-2 border-slate-900 py-2 text-[11px]">
-        <div>
-          <p className="text-[9px] font-bold uppercase tracking-wide text-slate-500">
-            Outstanding balance after this payment
-          </p>
-          <p className="mt-0.5 text-slate-600">Remaining on invoice {sale.invoice_no}</p>
-        </div>
-        <p className="text-xl font-extrabold tabular-nums text-slate-900">
-          {formatLKR(sale.remaining_cost)}
-        </p>
-      </div>
 
       {installments.length ? (
         <ScheduleTable
