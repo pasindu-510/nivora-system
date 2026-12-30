@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext.jsx';
-import { salesApi, cashAccountsApi } from '../api/endpoints.js';
+import { salesApi } from '../api/endpoints.js';
 import { qk } from '../api/queryKeys.js';
 import { apiErrorMessage } from '../api/client.js';
 import { formatDate, formatLKR, toDateInputValue } from '../utils/format.js';
@@ -11,6 +11,7 @@ import PageHeader from '../components/PageHeader.jsx';
 import DataTable from '../components/DataTable.jsx';
 import Modal from '../components/Modal.jsx';
 import FormField from '../components/FormField.jsx';
+import PaymentAccountField, { usePaymentAccount } from '../components/PaymentAccountField.jsx';
 import EntryDateField, { pastDate, useBackdate } from '../components/EntryDateField.jsx';
 
 /* --------------------------- server error parser -------------------------- */
@@ -70,15 +71,10 @@ export default function InstallmentPaymentsPage() {
     queryFn: async () => (await salesApi.list(listParams)).data,
   });
 
-  // Cash accounts for TRANSFER method
-  const cashAccountsQuery = useQuery({
-    queryKey: qk.finance.cashAccounts({ page_size: 100 }),
-    queryFn: async () => (await cashAccountsApi.list({ page_size: 100 })).data,
-  });
+  const account = usePaymentAccount(form.method, form.cash_account);
 
   const rows = (listQuery.data && listQuery.data.results) || [];
   const count = listQuery.data ? listQuery.data.count : rows.length;
-  const cashAccounts = (cashAccountsQuery.data && cashAccountsQuery.data.results) || [];
   const hasFilters = Boolean(customerName || customerPhone || customerNic || dateFrom || dateTo || paidStatus !== 'all');
 
   // Collect mutation
@@ -89,6 +85,7 @@ export default function InstallmentPaymentsPage() {
         (vars) => qk.installments.due({ days: 30 }),
         qk.sales.root,
         qk.dashboard.summary({}),
+        qk.finance.cashAccounts().slice(0, 2),
       ],
     }
   );
@@ -161,7 +158,7 @@ export default function InstallmentPaymentsPage() {
     if (!Number.isFinite(amount) || amount < 0.01) clientErrors.amount = 'Enter a valid amount.';
     if (amount > saleBalance + 0.005) clientErrors.amount = 'Amount cannot exceed balance due.';
     if (!form.method) clientErrors.method = 'Select a payment method.';
-    if (form.method === 'TRANSFER' && !form.cash_account) clientErrors.cash_account = 'Select a cash account for bank transfers.';
+    if (account.error) clientErrors.cash_account = account.error;
 
     setErrors(clientErrors);
     setBanner(null);
@@ -174,7 +171,7 @@ export default function InstallmentPaymentsPage() {
           installment: selectedInstallment.id,
           amount,
           method: form.method,
-          cash_account: form.cash_account || null,
+          cash_account: account.value ? Number(account.value) : null,
           payment_date: pastDate(paymentDate, todayValue),
         },
       });
@@ -527,24 +524,11 @@ export default function InstallmentPaymentsPage() {
                 </select>
               </FormField>
 
-              {form.method === 'TRANSFER' && (
-                <FormField label="Cash account" required error={errors.cash_account}>
-                  <select
-                    className="input"
-                    name="cash_account"
-                    value={form.cash_account}
-                    onChange={setField('cash_account')}
-                    disabled={cashAccountsQuery.isPending}
-                  >
-                    <option value="">Select cash account</option>
-                    {cashAccounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name} ({acc.type})
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              )}
+              <PaymentAccountField
+                account={account}
+                onChange={setField('cash_account')}
+                error={errors.cash_account}
+              />
 
               <p className="text-xs text-slate-500">
                 Balance due on selected installment:{' '}

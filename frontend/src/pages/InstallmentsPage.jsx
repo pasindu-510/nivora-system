@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { installmentsApi, salesApi, cashAccountsApi } from '../api/endpoints.js';
+import { installmentsApi, salesApi } from '../api/endpoints.js';
 import { qk } from '../api/queryKeys.js';
 import { apiErrorMessage } from '../api/client.js';
 import { formatDate, formatLKR } from '../utils/format.js';
@@ -13,6 +13,7 @@ import PageHeader from '../components/PageHeader.jsx';
 import DataTable from '../components/DataTable.jsx';
 import Modal from '../components/Modal.jsx';
 import FormField from '../components/FormField.jsx';
+import PaymentAccountField, { usePaymentAccount } from '../components/PaymentAccountField.jsx';
 import EntryDateField, { pastDate, useBackdate } from '../components/EntryDateField.jsx';
 import StatCard from '../components/StatCard.jsx';
 
@@ -66,10 +67,7 @@ export default function InstallmentsPage() {
     queryFn: async () => (await installmentsApi.due(listParams)).data,
   });
 
-  const cashAccountsQuery = useQuery({
-    queryKey: qk.finance.cashAccounts({ page_size: 100 }),
-    queryFn: async () => (await cashAccountsApi.list({ page_size: 100 })).data,
-  });
+  const account = usePaymentAccount(form.method, form.cash_account);
 
   const collectMutation = useApiMutation(
     ({ saleId, data }) => salesApi.payInstallment(saleId, data),
@@ -78,6 +76,7 @@ export default function InstallmentsPage() {
         (vars) => qk.installments.due({ days: windowDays }),
         qk.sales.root,
         qk.dashboard.summary({}),
+        qk.finance.cashAccounts().slice(0, 2),
       ],
     }
   );
@@ -95,8 +94,6 @@ export default function InstallmentsPage() {
   const overdueTotal = overdueRows.reduce((sum, row) => sum + Number(row.due_amount || 0), 0);
   const dueSoonCount = dueSoonRows.length;
   const dueSoonTotal = dueSoonRows.reduce((sum, row) => sum + Number(row.due_amount || 0), 0);
-
-  const cashAccounts = (cashAccountsQuery.data && cashAccountsQuery.data.results) || [];
 
   function openCollect(row) {
     setSelectedRow(row);
@@ -131,7 +128,7 @@ export default function InstallmentsPage() {
     // Any amount is allowed (overpayment rolls forward to later installments);
     // the backend rejects amounts beyond the whole sale's remaining balance.
     if (!form.method) clientErrors.method = 'Select a payment method.';
-    if (form.method === 'TRANSFER' && !form.cash_account) clientErrors.cash_account = 'Select a cash account for bank transfers.';
+    if (account.error) clientErrors.cash_account = account.error;
 
     setErrors(clientErrors);
     setBanner(null);
@@ -144,7 +141,7 @@ export default function InstallmentsPage() {
           installment: selectedRow.id,
           amount,
           method: form.method,
-          cash_account: form.cash_account || null,
+          cash_account: account.value ? Number(account.value) : null,
           payment_date: pastDate(paymentDate, todayValue),
         },
       });
@@ -390,24 +387,11 @@ export default function InstallmentsPage() {
               </select>
             </FormField>
 
-            {form.method === 'TRANSFER' && (
-              <FormField label="Cash account" required error={errors.cash_account}>
-                <select
-                  className="input"
-                  name="cash_account"
-                  value={form.cash_account}
-                  onChange={setField('cash_account')}
-                  disabled={cashAccountsQuery.isPending}
-                >
-                  <option value="">Select cash account</option>
-                  {cashAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({acc.type})
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-            )}
+            <PaymentAccountField
+              account={account}
+              onChange={setField('cash_account')}
+              error={errors.cash_account}
+            />
 
             <p className="text-xs text-slate-500">
               Balance due: <span className="font-semibold text-slate-900">{selectedRow ? formatLKR(Number(selectedRow.due_amount)) : '—'}</span>

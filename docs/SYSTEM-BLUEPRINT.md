@@ -685,6 +685,9 @@ balance = total_billed - total_paid
 
 ### 5.11 Cash account balance
 
+The SPA asks for a CASH account whenever an installment is collected in cash (preselected when
+there is only one; skipped only when the shop has none). The API field stays optional.
+
 ```
 balance(acct) = opening_balance
               + Σ Payment.amount        where cash_account = acct
@@ -1010,7 +1013,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/sales/new` | STAFF | POS: branch select, customer select (walk-in default), item search (shows per-branch stock + seasonal % off), cart, spot discount, tax (pre-filled from `business_tax_rate`), single vs installment (down payment, count, frequency, interval), cash account | branches, customers, cash-accounts, items, sales.create |
 | `/sales` | STAFF | sales list with guarantors column; search, status, branch and customer filters | sales.list, customers.list |
 | `/sales/:id` | STAFF | sale detail, customer and guarantor cards with blacklist (manager+), installments table, pay installment, cancel (manager+), **print / PDF bill** | sales.get/pay/cancel, cash-accounts |
-| `/installments` | STAFF | due & overdue list, quick pay | installments/due, payInstallment |
+| `/installments` | STAFF | due & overdue list, quick pay | installments/due, payInstallment, cash-accounts |
 | `/installments/pay` | STAFF | find outstanding sale → pay an installment | sales.list/get, payInstallment |
 | `/installments/calculator` | STAFF | instant monthly quote from total price + down payment, using the business installment rules (monthly plans only, nothing is saved); menu item and screen hidden when `business_installments_enabled` is false. Maths shared with New Sale in `utils/installments.js` | auth/me |
 | `/customers` | STAFF | CRUD, ID photo upload; clicking a customer opens a summary (totals, overdue, next payment, purchases, guaranteed sales); blacklist (manager+), "blacklisted only" filter | customers.* |

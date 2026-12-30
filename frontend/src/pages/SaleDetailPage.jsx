@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useApiMutation } from '../hooks/useApiMutation.js';
-import { salesApi, cashAccountsApi } from '../api/endpoints.js';
+import { salesApi } from '../api/endpoints.js';
 import { qk } from '../api/queryKeys.js';
 import BlacklistControl from '../components/BlacklistControl.jsx';
 import { apiErrorMessage } from '../api/client.js';
@@ -14,6 +14,7 @@ import { paymentMethodLabel } from '../components/print/Bills.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import DataTable from '../components/DataTable.jsx';
 import Modal from '../components/Modal.jsx';
+import PaymentAccountField, { usePaymentAccount } from '../components/PaymentAccountField.jsx';
 import EntryDateField, { pastDate, useBackdate } from '../components/EntryDateField.jsx';
 import FullPageLoader from '../components/FullPageLoader.jsx';
 import { SaleInvoiceBill } from '../components/print/Bills.jsx';
@@ -47,6 +48,7 @@ export default function SaleDetailPage() {
         qk.sales.root,
         qk.sales.detail(id),
         qk.installments.due({}),
+        qk.finance.cashAccounts().slice(0, 2),
         qk.dashboard.summary({}),
         qk.items.root,
         qk.stock.root,
@@ -97,9 +99,7 @@ export default function SaleDetailPage() {
   }, [showBillPreview]);
 
   // --- Cash accounts (only needed while the collect modal is open) ---
-  const cashAccountsQuery = useQuery({
-    queryKey: qk.finance.cashAccounts({ page_size: 100 }),
-    queryFn: async () => (await cashAccountsApi.list({ page_size: 100 })).data,
+  const account = usePaymentAccount(collectForm.method, collectForm.cash_account, {
     enabled: showCollectModal,
   });
 
@@ -145,9 +145,6 @@ export default function SaleDetailPage() {
   }
 
   const sale = salesQuery.data;
-
-  // --- Cash accounts (for TRANSFER installment collection) ---
-  const cashAccounts = (cashAccountsQuery.data && cashAccountsQuery.data.results) || [];
 
   // --- Role check ---
   const isCashier = user && user.role === 'cashier';
@@ -227,9 +224,7 @@ export default function SaleDetailPage() {
     if (!Number.isFinite(amount) || amount < 0.01) clientErrors.amount = 'Enter a valid amount.';
     if (amount > saleBalance + 0.005) clientErrors.amount = 'Amount cannot exceed balance due.';
     if (!collectForm.method) clientErrors.method = 'Select a payment method.';
-    if (collectForm.method === 'TRANSFER' && !collectForm.cash_account) {
-      clientErrors.cash_account = 'Select a cash account for bank transfers.';
-    }
+    if (account.error) clientErrors.cash_account = account.error;
 
     setCollectErrors(clientErrors);
     setCollectBanner(null);
@@ -240,7 +235,7 @@ export default function SaleDetailPage() {
         installment: collectInstallment.id,
         amount,
         method: collectForm.method,
-        cash_account: collectForm.cash_account || null,
+        cash_account: account.value ? Number(account.value) : null,
         payment_date: pastDate(paymentDate, todayValue),
       });
       closeCollect();
@@ -758,34 +753,11 @@ export default function SaleDetailPage() {
               )}
             </div>
 
-            {collectForm.method === 'TRANSFER' && (
-              <div>
-                <label
-                  className="text-[10px] font-bold uppercase tracking-wide text-slate-500"
-                  htmlFor="collect-cash-account"
-                >
-                  Cash account
-                </label>
-                <select
-                  id="collect-cash-account"
-                  name="cash_account"
-                  className="input w-full mt-1"
-                  value={collectForm.cash_account}
-                  onChange={setCollectField('cash_account')}
-                  aria-invalid={collectErrors.cash_account ? 'true' : 'false'}
-                >
-                  <option value="">—</option>
-                  {cashAccounts.map((acct) => (
-                    <option key={acct.id} value={acct.id}>
-                      {acct.name}
-                    </option>
-                  ))}
-                </select>
-                {collectErrors.cash_account && (
-                  <p className="mt-1 text-xs text-rose-600">{collectErrors.cash_account}</p>
-                )}
-              </div>
-            )}
+            <PaymentAccountField
+              account={account}
+              onChange={setCollectField('cash_account')}
+              error={collectErrors.cash_account}
+            />
           </div>
         </Modal>
       )}

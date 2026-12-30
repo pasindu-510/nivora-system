@@ -6,9 +6,10 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from .models import (
-    ActivityLog, Branch, Business, CashAccount, CashDeposit, RoleConstants, User,
+    ActivityLog, Branch, Business, CashAccount, CashDeposit, Item, RoleConstants,
+    StockLot, User,
 )
-from .services import account_balances
+from .services import account_balances, record_sale
 
 URL = '/api/cash-deposits/'
 
@@ -124,3 +125,24 @@ class CashDepositTests(APITestCase):
         self.client.force_authenticate(self.manager)
         row = self.client.get(URL).data['results'][0]
         self.assertEqual((row['user'], row['username']), (None, 'cd_cash'))
+
+    def test_installment_cash_enters_the_account_and_can_be_deposited(self):
+        item = Item.objects.create(
+            business=self.biz, code='F1', name='Fan', selling_price=Decimal('200'),
+            stock_quantity=5)
+        StockLot.objects.create(
+            business=self.biz, branch=self.branch, item=item, quantity_total=5,
+            quantity_remaining=5, unit_cost=Decimal('10'), source=StockLot.OPENING)
+        sale = record_sale(
+            business=self.biz, branch=self.branch, created_by=self.cashier,
+            lines=[{'item': item, 'quantity': 1}], is_single_payment=False,
+            down_payment=Decimal('0'), number_of_installments=2)
+        self.client.force_authenticate(self.cashier)
+        res = self.client.post(f'/api/sales/{sale.id}/pay_installment/', {
+            'installment': sale.installments.order_by('number').first().id,
+            'amount': '60', 'method': 'CASH', 'cash_account': self.till.id,
+        }, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(self._balances(), (1060, 50))
+        self._deposit(self.cashier, amount='60')
+        self.assertEqual(self._balances(), (1000, 110))
