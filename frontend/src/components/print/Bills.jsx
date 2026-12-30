@@ -208,8 +208,7 @@ function PaymentTermsBox({ sale }) {
         Payment terms
       </p>
       <p className="text-[11px] leading-relaxed text-slate-700">
-        The balance of <strong className="font-semibold text-slate-900">{formatLKR(balance)}</strong>{' '}
-        shall be settled in{' '}
+        Payment shall be settled in{' '}
         <strong className="font-semibold text-slate-900">
           {count} {periodLabel} installments
         </strong>{' '}
@@ -374,7 +373,7 @@ export function SaleInvoiceBill({ sale }) {
       {isInstallment ? (
         <>
           {/* Installment plan summary */}
-          <div className="mb-4 grid grid-cols-3 gap-3 break-inside-avoid rounded-lg border border-slate-400 bg-white px-3 py-2.5 text-[11px]">
+          <div className="mb-4 grid grid-cols-2 gap-3 break-inside-avoid rounded-lg border border-slate-400 bg-white px-3 py-2.5 text-[11px]">
             <div>
               <p className="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">
                 Down payment
@@ -386,14 +385,6 @@ export function SaleInvoiceBill({ sale }) {
             <div>
               <p className="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">Plan</p>
               <p className="mt-0.5 text-xs font-semibold">{planText}</p>
-            </div>
-            <div>
-              <p className="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">
-                Balance to pay
-              </p>
-              <p className="mt-0.5 text-[13px] font-extrabold tabular-nums">
-                {formatLKR(sale.remaining_cost)}
-              </p>
             </div>
           </div>
 
