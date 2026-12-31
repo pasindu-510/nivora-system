@@ -68,6 +68,19 @@ class SaleViewSet(TenantModelViewSet):
         customer_nic = qp.get('customer_nic')
         if customer_nic:
             qs = qs.filter(customer__nic__icontains=customer_nic)
+        # Sales with a line for a matching product. Both texts must match the
+        # same line; the subquery keeps each sale to one row.
+        lines = SaleItem.objects.filter(business=self.request.user.business)
+        product_filters = {
+            lookup: qp.get(param, '').strip()
+            for param, lookup in (
+                ('item_code', 'item__code__icontains'),
+                ('item_name', 'item__name__icontains'),
+            )
+            if qp.get(param, '').strip()
+        }
+        if product_filters:
+            qs = qs.filter(pk__in=lines.filter(**product_filters).values('sale_id'))
         for param, bound in (('date_from', 'start'), ('date_to', 'end')):
             try:
                 day = parse_date(qp.get(param) or '')

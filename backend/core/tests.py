@@ -3030,6 +3030,35 @@ class SaleListFilterTests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(len(resp.data['results']), 0)
 
+    # ── product filters ───────────────────────────────────────────
+    def test_product_filters_match_sales_containing_the_product(self):
+        fans = []
+        for code, name in (('FAN-1', 'Breeze Small'), ('FAN-2', 'Breeze Large')):
+            fan = _make_item(self.biz, code, '10', '20', opening=5, branch=self.branch)
+            fan.name = name
+            fan.save(update_fields=['name'])
+            fans.append(fan)
+        both = record_sale(
+            business=self.biz, branch=self.branch, created_by=self.cashier,
+            lines=[{'item': fan, 'quantity': 1} for fan in fans],
+        )
+        self._auth(self.cashier)
+
+        def found(**params):
+            resp, _ = self._list_sales(params)
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            return [row['id'] for row in resp.data['results']]
+
+        # Two matching lines still list the sale once.
+        self.assertEqual(found(item_code='fan'), [both.id])
+        self.assertEqual(found(item_name=' breeze '), [both.id])
+        self.assertEqual(found(item_code='fan-1', item_name='small'), [both.id])
+        # Code and name must belong to the same product.
+        self.assertEqual(found(item_code='fan-1', item_name='large'), [])
+        self.assertEqual(found(item_code='fan', status='CANCELLED'), [])
+        self.assertEqual(len(found(item_code='F-001')), 3)
+        self.assertEqual(len(found(item_code=' ')), 4)
+
     # ── date_from / date_to range ─────────────────────────────────
     def test_date_from_filter_returns_newer_sales(self):
         from datetime import timedelta

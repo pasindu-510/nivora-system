@@ -855,7 +855,8 @@ installment_frequency, created_by, created_by_name, created_at, is_fully_paid
 ```
 Filters: `status, branch, customer, is_single_payment, customer_name, customer_phone,
 customer_nic, date_from, date_to (YYYY-MM-DD, on created_at local date),
-paid_status=fully_paid|outstanding, q (invoice_no, customer name/phone)`;
+paid_status=fully_paid|outstanding, q (invoice_no, customer name/phone),
+item_code, item_name (partial; sales with a line for a matching product)`;
 ordering `created_at, invoice_no`.
 
 `GET /sales/{id}/` → SaleList fields plus:
@@ -1012,7 +1013,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/login` | public | username/password; redirects to role landing | auth |
 | `/dashboard` | DASHBOARD_VIEWERS | stat cards, stock value (cost / selling), cash advances to refill (links to `/expenses?refill_status=pending`), low stock, due installments, branch sales chart, sales by employee (today / this month / last 30 days; row opens that seller's sales) | dashboard/summary, branch-sales, employee-sales |
 | `/sales/new` | STAFF | POS: branch select, customer select (walk-in default), item search (shows per-branch stock + seasonal % off), cart, spot discount, tax (pre-filled from `business_tax_rate`), single vs installment (down payment, count, frequency, interval), cash account | branches, customers, cash-accounts, items, sales.create |
-| `/sales` | STAFF | sales list with guarantors column; search, status, branch and customer filters | sales.list, customers.list |
+| `/sales` | STAFF | sales list with guarantors column; search, product code, product name, status, branch and customer filters | sales.list, customers.list |
 | `/sales/:id` | STAFF | sale detail, customer and guarantor cards with blacklist (manager+), installments table, pay installment, cancel (manager+), **print / PDF bill** | sales.get/pay/cancel, cash-accounts |
 | `/installments` | STAFF | due & overdue list, quick pay | installments/due, payInstallment, cash-accounts |
 | `/installments/pay` | STAFF | find outstanding sale → pay an installment | sales.list/get, payInstallment |

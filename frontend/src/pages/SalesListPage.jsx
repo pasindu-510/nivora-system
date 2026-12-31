@@ -28,6 +28,9 @@ export default function SalesListPage() {
   // Filter state — search is debounced before it reaches the query key.
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [itemCode, setItemCode] = useState('');
+  const [itemName, setItemName] = useState('');
+  const [debouncedItem, setDebouncedItem] = useState({ code: '', name: '' });
   const [statusFilter, setStatusFilter] = useState('');
   const [branchFilter, setBranchFilter] = useState('');
   const [customer, setCustomer] = useState(null);
@@ -43,9 +46,20 @@ export default function SalesListPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
+  // Product filters: sales that include a matching product.
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedItem({ code: itemCode.trim(), name: itemName.trim() }),
+      300
+    );
+    return () => window.clearTimeout(timer);
+  }, [itemCode, itemName]);
+
   const listParams = {
     page_size: 100,
     q: debouncedSearch || undefined,
+    item_code: debouncedItem.code || undefined,
+    item_name: debouncedItem.name || undefined,
     status: statusFilter || undefined,
     branch: branchFilter || undefined,
     customer: customer ? customer.id : undefined,
@@ -70,7 +84,15 @@ export default function SalesListPage() {
   const branches = ((branchesQuery.data && branchesQuery.data.results) || []).filter(
     (row) => row.is_active
   );
-  const hasFilters = Boolean(debouncedSearch || statusFilter || branchFilter || customer || seller);
+  const hasFilters = Boolean(
+    debouncedSearch ||
+      debouncedItem.code ||
+      debouncedItem.name ||
+      statusFilter ||
+      branchFilter ||
+      customer ||
+      seller
+  );
 
   const columns = [
     {
@@ -184,7 +206,7 @@ export default function SalesListPage() {
         </div>
       ) : null}
 
-      {/* Compact filter bar: search + status + branch */}
+      {/* Compact filter bar: search + product + status + branch */}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <input
           className="input w-full sm:max-w-xs"
@@ -193,6 +215,22 @@ export default function SalesListPage() {
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search invoice no, customer or phone..."
           aria-label="Search invoices"
+        />
+        <input
+          className="input w-full sm:max-w-[12rem]"
+          type="search"
+          value={itemCode}
+          onChange={(event) => setItemCode(event.target.value)}
+          placeholder="Product code"
+          aria-label="Search by product code"
+        />
+        <input
+          className="input w-full sm:max-w-[12rem]"
+          type="search"
+          value={itemName}
+          onChange={(event) => setItemName(event.target.value)}
+          placeholder="Product name"
+          aria-label="Search by product name"
         />
         <select
           className="input w-full sm:w-auto sm:min-w-36"
