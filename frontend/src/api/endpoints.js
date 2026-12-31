@@ -191,6 +191,8 @@ export const salesApi = {
   payInstallment: (id, data) => api.post(`/sales/${id}/pay_installment/`, data),
   /** POST /api/sales/<id>/cancel/ — reverses lots, closes sale */
   cancel: (id, data) => api.post(`/sales/${id}/cancel/`, data),
+  /** POST /api/sales/<id>/customer/ — { customer: id | null } (manager+) */
+  changeCustomer: (id, data) => api.post(`/sales/${id}/customer/`, data),
 };
 
 export const paymentsApi = {

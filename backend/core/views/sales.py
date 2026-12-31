@@ -21,11 +21,12 @@ from ..models import (
     StockLot,
     StockMovement,
 )
-from ..permissions import IsCashierOrAbove
+from ..permissions import IsCashierOrAbove, IsManagerOrAbove
 from ..serializers import (
     InstallmentPaymentSerializer,
     PaymentSerializer,
     SaleCreateSerializer,
+    SaleCustomerSerializer,
     SaleDetailSerializer,
     SaleListSerializer,
 )
@@ -51,7 +52,7 @@ class SaleViewSet(TenantModelViewSet):
     search_fields = ['invoice_no', 'customer__name', 'customer__phone']
     ordering_fields = ['created_at', 'invoice_no']
     # Sales are immutable financial records: create via POST, change state only
-    # through the pay_installment / cancel actions. Generic PUT/PATCH/DELETE
+    # through the pay_installment / customer / cancel actions. Generic PUT/PATCH/DELETE
     # would let any staff member rewrite totals or erase invoices (B-05).
     http_method_names = ['get', 'post', 'head', 'options']
 
@@ -135,6 +136,42 @@ class SaleViewSet(TenantModelViewSet):
         # row so the response reflects the recorded payment.
         sale.refresh_from_db()
         sale._prefetched_objects_cache = {}
+        return Response(
+            SaleDetailSerializer(sale, context={'request': request}).data
+        )
+
+    @action(
+        detail=True, methods=['post'], url_path='customer',
+        permission_classes=[IsManagerOrAbove],
+    )
+    def change_customer(self, request, pk=None):
+        """Move the sale to another customer (manager+). Amounts, stock and
+        payments stay the same; the change is logged."""
+        sale = self.get_object()
+        with transaction.atomic():
+            # The lock keeps a concurrent cancel from interleaving.
+            sale = Sale.objects.select_for_update().get(pk=sale.pk)
+            if sale.status == Sale.CANCELLED:
+                return Response(
+                    {'detail': 'A cancelled sale cannot be changed.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            ser = SaleCustomerSerializer(
+                data=request.data, context={'request': request, 'sale': sale}
+            )
+            ser.is_valid(raise_exception=True)
+            old, new = sale.customer, ser.validated_data['customer']
+            if old != new:
+                sale.customer = new
+                sale.save(update_fields=['customer'])
+                log_activity(
+                    request.user, ActivityLog.EDIT, 'SALE',
+                    record_id=sale.pk, label=sale.invoice_no,
+                    details=(
+                        f'customer: {old.name if old else "walk-in"} → '
+                        f'{new.name if new else "walk-in"}'
+                    ),
+                )
         return Response(
             SaleDetailSerializer(sale, context={'request': request}).data
         )

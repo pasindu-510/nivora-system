@@ -7,6 +7,7 @@ import { useApiMutation } from '../hooks/useApiMutation.js';
 import { salesApi } from '../api/endpoints.js';
 import { qk } from '../api/queryKeys.js';
 import BlacklistControl from '../components/BlacklistControl.jsx';
+import ChangeSaleCustomer from '../components/ChangeSaleCustomer.jsx';
 import { apiErrorMessage } from '../api/client.js';
 import { formatLKR, formatDate, formatDateTime, toDateInputValue } from '../utils/format.js';
 import downloadElementAsPdf from '../utils/downloadBillPdf.js';
@@ -375,6 +376,7 @@ export default function SaleDetailPage() {
               {person.address ? <p>{person.address}</p> : null}
             </div>
             {person.id ? <BlacklistControl key={person.id} person={person} /> : null}
+            {person.role === 'Customer' ? <ChangeSaleCustomer sale={sale} /> : null}
           </div>
         ))}
       </div>

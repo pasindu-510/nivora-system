@@ -158,7 +158,7 @@ Legend: ✅ allowed, R read-only, — denied (403).
 | customers (+history) | ✅ | ✅ | ✅ | — |
 | sales list/detail/create | ✅ (no `fifo_cost`) | ✅ | ✅ | — |
 | pay installment | ✅ | ✅ | ✅ | — |
-| cancel sale | — | ✅ | ✅ | — |
+| cancel sale, change a sale's customer | — | ✅ | ✅ | — |
 | payments (read) | R | R | R | — |
 | installments/due | ✅ | ✅ | ✅ | — |
 | suppliers, purchases, supplier-payments, ledger | — | ✅ | ✅ | — |
@@ -885,7 +885,10 @@ Sale list and detail rows include `customer_nic`, `customer_blacklisted`, `custo
 and `guarantors[{id,name,phone,nic,address,is_blacklisted,blacklist_reason}]`.
 Sale detail adds `monthly_interest_rate`, `plan_interest`.
 `POST /sales/{id}/cancel/` → 200 sale detail (manager+).
-`PUT/PATCH/DELETE /sales/{id}/` return 405 — sales are immutable.
+`POST /sales/{id}/customer/` `{customer: id|null}` → 200 sale detail (manager+). `null` = walk-in, full-payment sales
+only. Installment sales refuse a blacklisted customer or one of the sale's guarantors; cancelled sales → 400. Logged as
+`SALE` edit; amounts and payments do not change.
+`PUT/PATCH/DELETE /sales/{id}/` return 405 — amounts and lines are immutable.
 
 `GET /payments/` (read-only) — Payment JSON above; filters `sale,installment,method,cash_account`.
 
@@ -1014,7 +1017,7 @@ Role groups: `STAFF` = business_admin, manager, cashier; `ADMIN_MANAGER` = busin
 | `/dashboard` | DASHBOARD_VIEWERS | stat cards, stock value (cost / selling), cash advances to refill (links to `/expenses?refill_status=pending`), low stock, due installments, branch sales chart, sales by employee (today / this month / last 30 days; row opens that seller's sales) | dashboard/summary, branch-sales, employee-sales |
 | `/sales/new` | STAFF | POS: branch select, customer select (walk-in default), item search (shows per-branch stock + seasonal % off), cart, spot discount, tax (pre-filled from `business_tax_rate`), single vs installment (down payment, count, frequency, interval), cash account | branches, customers, cash-accounts, items, sales.create |
 | `/sales` | STAFF | sales list with guarantors column; search, product code, product name, status, branch and customer filters | sales.list, customers.list |
-| `/sales/:id` | STAFF | sale detail, customer and guarantor cards with blacklist (manager+), installments table, pay installment, cancel (manager+), **print / PDF bill** | sales.get/pay/cancel, cash-accounts |
+| `/sales/:id` | STAFF | sale detail, customer and guarantor cards with blacklist and change customer (manager+), installments table, pay installment, cancel (manager+), **print / PDF bill** | sales.get/pay/cancel/changeCustomer, customers, cash-accounts |
 | `/installments` | STAFF | due & overdue list, quick pay | installments/due, payInstallment, cash-accounts |
 | `/installments/pay` | STAFF | find outstanding sale → pay an installment | sales.list/get, payInstallment |
 | `/installments/calculator` | STAFF | instant monthly quote from total price + down payment, using the business installment rules (monthly plans only, nothing is saved); menu item and screen hidden when `business_installments_enabled` is false. Maths shared with New Sale in `utils/installments.js` | auth/me |

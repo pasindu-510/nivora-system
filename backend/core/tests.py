@@ -4157,6 +4157,53 @@ class CustomerBlacklistTests(_StockEntryBase):
         self.assertFalse(res.data['is_blacklisted'])
         self.assertEqual(res.data['blacklist_reason'], '')
 
+    def _move(self, sale_id, customer):
+        return self.client.post(
+            f'/api/sales/{sale_id}/customer/',
+            {'customer': customer.id if customer else None}, format='json')
+
+    def test_manager_changes_the_customer_of_a_sale(self):
+        sale_id = self._sell(1).data['id']
+        self.client.force_authenticate(self.cashier)
+        self.assertEqual(self._move(sale_id, self.buyer).status_code, 403)
+        for user in (self.manager, self.admin):
+            self.client.force_authenticate(user)
+            res = self._move(sale_id, self.buyer)
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data['customer_name'], 'Buyer')
+            self.assertEqual(res.data['remaining_cost'], '0.00')
+            res = self._move(sale_id, None)
+            self.assertIsNone(res.data['customer'])
+        logs = ActivityLog.objects.filter(record_type='SALE', record_id=sale_id)
+        self.assertEqual(logs.count(), 4)
+        self.assertIn('customer: Buyer → walk-in', logs.first().details)
+        # Saving the same customer again is not a change.
+        self._move(sale_id, None)
+        self.assertEqual(logs.count(), 4)
+        self.assertEqual(
+            self.client.post(f'/api/sales/{sale_id}/customer/', {},
+                             format='json').status_code, 400)
+
+    def test_changing_the_customer_of_an_installment_sale(self):
+        sale = self._plan().data
+        other = Customer.objects.create(business=self.biz, name='Other')
+        bad = Customer.objects.create(business=self.biz, name='Bad')
+        self._blacklist(bad)
+        foreign = Customer.objects.create(
+            business=_make_business('Elsewhere'), name='Foreign')
+        for refused in (None, self.guarantor, bad, foreign):
+            res = self._move(sale['id'], refused)
+            self.assertEqual(res.status_code, 400)
+            self.assertIn('customer', res.data)
+        res = self._move(sale['id'], other)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['remaining_cost'], sale['remaining_cost'])
+        debt = self.client.get(f'/api/customers/{other.id}/history/').data
+        self.assertEqual(Decimal(str(debt['outstanding'])),
+                         Decimal(sale['remaining_cost']))
+        self.client.post(f"/api/sales/{sale['id']}/cancel/")
+        self.assertEqual(self._move(sale['id'], self.buyer).status_code, 400)
+
     def test_cashier_cannot_change_or_delete_a_blacklisted_customer_flag(self):
         self._blacklist(self.buyer)
         self.client.force_authenticate(self.cashier)

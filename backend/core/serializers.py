@@ -559,6 +559,39 @@ class SaleDetailSerializer(SaleListSerializer):
         return logo_url(obj.business)
 
 
+class SaleCustomerSerializer(serializers.Serializer):
+    """New customer of an existing sale; ``null`` makes it a walk-in sale.
+    Needs ``sale`` in the context. Same customer rules as a new sale."""
+
+    customer = serializers.PrimaryKeyRelatedField(
+        queryset=Customer.objects.none(), allow_null=True
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['customer'].queryset = Customer.objects.for_business(
+            self.context['sale'].business
+        )
+
+    def validate_customer(self, customer):
+        sale = self.context['sale']
+        if sale.is_single_payment:
+            return customer
+        if customer is None:
+            raise serializers.ValidationError('An installment sale needs a saved customer.')
+        if customer.id == sale.customer_id:
+            return customer
+        if customer.is_blacklisted:
+            raise serializers.ValidationError(
+                f'{customer.name} is blacklisted and cannot buy on installments.'
+            )
+        if customer.id in (sale.guarantor_1_id, sale.guarantor_2_id):
+            raise serializers.ValidationError(
+                f'{customer.name} is a guarantor on this sale.'
+            )
+        return customer
+
+
 class SaleLineSerializer(serializers.Serializer):
     item = serializers.PrimaryKeyRelatedField(queryset=Item.objects.none())
     quantity = serializers.IntegerField(min_value=1)
