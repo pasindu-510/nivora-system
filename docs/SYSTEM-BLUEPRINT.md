@@ -824,7 +824,8 @@ filters `action`, `record_type`, `record_id`, search `q`.
 ### 6.5 Stock (manager+)
 
 * `GET /stock-ins/` (manager+) — paginated past stock-ins (lots with source PURCHASE or OPENING), newest first.
-  Filters `item,branch,supplier,source,from,to`. Row: `{id,received_at,item,item_code,item_name,branch,branch_name,
+  Filters `item,branch,supplier,source,from,to`, plus case-insensitive partial text `item_code,item_name,order_no,
+  reference` (receipt number); all filters combine with AND. Row: `{id,received_at,item,item_code,item_name,branch,branch_name,
   source,supplier,supplier_name,reference,order_no,quantity,used,unit_cost,total_cost}`; `quantity:0` = removed.
 * `PATCH /stock-ins/{id}/` `{quantity?,unit_cost?,received_date?,supplier?}` and `DELETE /stock-ins/{id}/`
   (business_admin). Rules (`services.edit_stock_in`): a quantity below the units already used moves them to the

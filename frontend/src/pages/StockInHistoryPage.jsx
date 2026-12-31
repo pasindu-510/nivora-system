@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { branchesApi, itemsApi, stockInsApi, suppliersApi } from '../api/endpoints.js';
+import { branchesApi, stockInsApi, suppliersApi } from '../api/endpoints.js';
 import { qk } from '../api/queryKeys.js';
 import { apiErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -17,6 +17,16 @@ import EntryDateField from '../components/EntryDateField.jsx';
 const LOOKUP = { page_size: 100 };
 const PAGE_SIZE = 20;
 const SOURCES = { PURCHASE: 'Purchase', OPENING: 'Opening stock' };
+
+/** Text searches, one per field; the keys are the API's query params. */
+const SEARCHES = {
+  item_code: 'Product code',
+  item_name: 'Product name',
+  order_no: 'Order no.',
+  reference: 'Receipt no.',
+};
+const NO_SEARCH = { item_code: '', item_name: '', order_no: '', reference: '' };
+const NO_FILTERS = { branch: '', supplier: '', source: '', from: '', to: '' };
 
 /** A correction changes stock, costs, payables and past profit. */
 const AFFECTED = [
@@ -218,26 +228,30 @@ export default function StockInHistoryPage() {
   const { user } = useAuth();
   const canEdit = user?.role === ROLES.BUSINESS_ADMIN;
 
-  const [filters, setFilters] = useState({
-    item: '',
-    branch: '',
-    supplier: '',
-    source: '',
-    from: '',
-    to: '',
-  });
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [search, setSearch] = useState(NO_SEARCH);
+  const [debouncedSearch, setDebouncedSearch] = useState(NO_SEARCH);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
 
-  const items = rowsOf(useLookup(qk.items.list(LOOKUP), itemsApi));
+  // Wait for a pause in typing before asking the server.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const branches = rowsOf(useLookup(qk.branches.list(LOOKUP), branchesApi));
   const suppliers = rowsOf(useLookup(qk.suppliers.list(LOOKUP), suppliersApi));
 
   const params = { page, page_size: PAGE_SIZE };
-  Object.entries(filters).forEach(([key, value]) => {
-    if (value) params[key] = value;
+  Object.entries({ ...filters, ...debouncedSearch }).forEach(([key, value]) => {
+    if (value.trim()) params[key] = value.trim();
   });
+  const hasFilter = Object.values({ ...filters, ...search }).some((value) => value.trim());
   const query = useQuery({
     queryKey: qk.stock.history(params),
     queryFn: async () => (await stockInsApi.list(params)).data,
@@ -250,6 +264,13 @@ export default function StockInHistoryPage() {
     setFilters((current) => ({ ...current, [key]: event.target.value }));
     setPage(1);
   };
+
+  function clearFilters() {
+    setFilters(NO_FILTERS);
+    setSearch(NO_SEARCH);
+    setDebouncedSearch(NO_SEARCH);
+    setPage(1);
+  }
 
   const select = (key, label, options) => (
     <select
@@ -367,7 +388,20 @@ export default function StockInHistoryPage() {
       ) : null}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        {select('item', 'All products', items.map((i) => [i.id, `${i.code} — ${i.name}`]))}
+        {Object.entries(SEARCHES).map(([key, label]) => (
+          <input
+            key={key}
+            className="input w-full sm:max-w-[12rem]"
+            type="search"
+            placeholder={label}
+            aria-label={`Search by ${label.toLowerCase()}`}
+            value={search[key]}
+            onChange={(event) => {
+              const { value } = event.target;
+              setSearch((current) => ({ ...current, [key]: value }));
+            }}
+          />
+        ))}
         {select('branch', 'All branches', branches.map((b) => [b.id, b.name]))}
         {select('supplier', 'All suppliers', suppliers.map((s) => [s.id, s.name]))}
         {select('source', 'All sources', Object.entries(SOURCES))}
@@ -382,6 +416,11 @@ export default function StockInHistoryPage() {
             />
           </label>
         ))}
+        {hasFilter ? (
+          <button type="button" className="btn-secondary" onClick={clearFilters}>
+            Clear filters
+          </button>
+        ) : null}
       </div>
 
       <DataTable
@@ -389,8 +428,12 @@ export default function StockInHistoryPage() {
         rows={rows}
         loading={query.isPending}
         caption="Past stock-ins with quantity, cost and supplier"
-        emptyTitle="No stock-ins found"
-        emptyDescription="Purchases and opening stock will appear here."
+        emptyTitle={hasFilter ? 'No stock-ins match these filters' : 'No stock-ins found'}
+        emptyDescription={
+          hasFilter
+            ? 'Try clearing one or more filters.'
+            : 'Purchases and opening stock will appear here.'
+        }
       />
 
       {pages > 1 ? (

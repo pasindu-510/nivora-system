@@ -25,7 +25,8 @@ class StockInView(generics.GenericAPIView):
 
     - ``POST /api/stock-ins/`` — enter stock in one step.
     - ``GET  /api/stock-ins/`` — past stock-ins, newest first. Filters:
-      ``item, branch, supplier, source, from, to``.
+      ``item, branch, supplier, source, from, to``, and by part of the text
+      ``item_code, item_name, order_no, reference`` (receipt number).
     """
 
     permission_classes = [IsManagerOrAbove]
@@ -52,6 +53,24 @@ class StockInView(generics.GenericAPIView):
                 )
             else:
                 qs = qs.filter(**{f'{name}_id': value})
+        for name, lookup in (
+            ('item_code', 'item__code__icontains'),
+            ('item_name', 'item__name__icontains'),
+        ):
+            text = params.get(name, '').strip()
+            if text:
+                qs = qs.filter(**{lookup: text})
+        order_no = params.get('order_no', '').strip()
+        if order_no:
+            qs = qs.filter(
+                source=StockLot.PURCHASE,
+                reference__in=PurchaseReceipt.objects.filter(
+                    business=business, purchase__order_no__icontains=order_no,
+                ).values('receipt_no'),
+            )
+        reference = params.get('reference', '').strip()
+        if reference:
+            qs = qs.filter(source=StockLot.PURCHASE, reference__icontains=reference)
         if params.get('source'):
             qs = qs.filter(source=params['source'])
         qs = filter_local_dates(qs, 'received_at', params.get('from'), params.get('to'))

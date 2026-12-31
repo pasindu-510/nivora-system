@@ -4446,6 +4446,31 @@ class StockInEditTests(_StockEntryBase):
         only = self.client.get(f'/api/stock-ins/?supplier={self.supplier.id}')
         self.assertEqual(only.data['count'], 1)
 
+    def test_history_searches_each_field_separately(self):
+        fan = Item.objects.create(
+            business=self.biz, code='FAN-77', name='Ceiling Breeze')
+        fan_lot = StockLot.objects.create(
+            business=self.biz, branch=self.branch, item=fan,
+            quantity_total=3, quantity_remaining=3, unit_cost=Decimal('50'),
+            source=StockLot.OPENING, reference='OPENING')
+
+        def found(**params):
+            res = self.client.get('/api/stock-ins/', params)
+            self.assertEqual(res.status_code, 200)
+            return {row['id'] for row in res.data['results']}
+
+        order_no = Purchase.objects.get(business=self.biz).order_no
+        self.assertEqual(found(item_code='fan-7'), {fan_lot.id})
+        self.assertEqual(found(item_name=' breeze '), {fan_lot.id})
+        self.assertEqual(found(item_code='breeze'), set())
+        self.assertEqual(found(order_no=order_no[2:].lower()), {self.first.id})
+        self.assertEqual(
+            found(reference=self.first.reference[2:].lower()), {self.first.id})
+        self.assertEqual(found(reference='opening'), set())
+        self.assertEqual(found(item_code='fan', order_no=order_no), set())
+        self.assertEqual(
+            found(item_code=' '), {self.first.id, self.second.id, fan_lot.id})
+
     def test_reducing_within_unsold_units_leaves_sales_alone(self):
         self.assertEqual(self._patch(self.first, quantity=8).status_code, 200)
         self.assertEqual(self._lot(self.first), (8, 2))
